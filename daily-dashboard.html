@@ -2885,6 +2885,10 @@ Object.assign(I18N_DICT.en, {
     "Only needed if you use Obsidian and have set up the web app to read and write the vault it keeps in Drive (<code>Tasks.md</code>, the weekly template and the probability note). Most people can leave this off.",
   "<code>Tasks.md</code>에 있는 제목과 같게 적으세요.":
     "Use the same heading as in <code>Tasks.md</code>.",
+  "개인정보 안내":
+    "Privacy notice",
+  "이 앱에는 서버가 없습니다. 입력한 내용은 이 기기의 브라우저 저장소에만 있고, 직접 연동한 경우에만 본인의 Google 계정(Apps Script·캘린더)으로 전송됩니다. 백업 JSON에는 일기·수면·기록이 그대로 들어 있으니 공유하지 마세요. 글꼴은 이 앱에 포함되어 있어 글꼴 때문에 외부로 나가는 요청은 없습니다.":
+    "This app has no server. What you enter stays in this device's browser storage, and is sent only to your own Google account (Apps Script, Calendar) if you set up a link. The backup JSON contains your journal, sleep and records as they are, so do not share it. Fonts are bundled with the app, so no request goes out for them.",
 });
 </script>
 
@@ -3487,6 +3491,10 @@ Object.assign(I18N_DICT.en, {
       </div>
       <div class="hint">브라우저 저장소에 보관됩니다. 기기를 옮기거나 브라우저 데이터를 지우기 전에 내보내 두세요.</div>
     </div>
+    <div class="field">
+      <label>개인정보 안내</label>
+      <div class="hint">이 앱에는 서버가 없습니다. 입력한 내용은 이 기기의 브라우저 저장소에만 있고, 직접 연동한 경우에만 본인의 Google 계정(Apps Script·캘린더)으로 전송됩니다. 백업 JSON에는 일기·수면·기록이 그대로 들어 있으니 공유하지 마세요. 글꼴은 이 앱에 포함되어 있어 글꼴 때문에 외부로 나가는 요청은 없습니다.</div>
+    </div>
 
     <div class="sheet-foot">
       <button class="btn" id="sheetClose">저장하고 닫기</button>
@@ -3596,7 +3604,7 @@ Object.assign(I18N_DICT.en, {
 <div class="undo" id="undo" role="status"><span id="undoMsg"></span><button id="undoBtn">되돌리기</button></div>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
+<!-- 구글 로그인 스크립트(gsi)는 OAuth 직접 연동을 쓸 때만 loadGsi()가 불러온다 -->
 
 <script>
 "use strict";
@@ -7872,7 +7880,23 @@ function initTokenClient(){
     return true;
   }catch(e){ console.warn(e); return false; }
 }
-function requestToken(silent){
+/* OAuth 직접 연동을 쓸 때만 구글 로그인 스크립트를 불러온다 — 쓰지 않는 사용자에겐 구글로 요청이 나가지 않는다 */
+let gsiPromise = null;
+function loadGsi(){
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(true);
+  if (gsiPromise) return gsiPromise;
+  gsiPromise = new Promise(resolve=>{
+    const el = document.createElement("script");
+    el.src = "https://accounts.google.com/gsi/client";
+    el.async = true; el.defer = true;
+    el.onload = ()=>resolve(true);
+    el.onerror = ()=>{ gsiPromise = null; el.remove(); resolve(false); };
+    document.head.appendChild(el);
+  });
+  return gsiPromise;
+}
+async function requestToken(silent){
+  await loadGsi();
   return new Promise(resolve=>{
     if (!initTokenClient()){
       toast(tx("설정에서 클라이언트 ID를 먼저 입력해 주세요."));
@@ -8703,6 +8727,7 @@ document.getElementById("btnOnbAgain").addEventListener("click", async ()=>{
     fetchGoals({silent:true});
     fetchRoutine({silent:true});
   } else if (mode()==="oauth" && S.settings.clientId){
+    loadGsi();
     let tries = 0;
     const wait = setInterval(()=>{
       tries++;

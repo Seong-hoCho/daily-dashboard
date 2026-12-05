@@ -1251,6 +1251,30 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   .sheet-x{min-width:44px;min-height:44px}
   .undo button{min-height:44px}
 }
+
+/* ── 첫 실행 안내 (#onb) — 설정 시트(.sheet)의 틀을 그대로 쓴다 ── */
+.onb-prog{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;color:var(--ink2)}
+.onb-dots{display:inline-flex;gap:4px}
+.onb-dots i{width:22px;height:4px;border-radius:2px;background:var(--rule)}
+.onb-dots i.on{background:var(--accent)}
+.onb-step{display:none}
+.onb-step.on{display:block}
+.onb-step .sheet-group{border-top:none;padding-top:0;margin-top:18px}
+.onb-step .sheet-group:focus{outline:none}
+.onb-lead{margin:8px 0 0;font-size:13px;color:var(--ink2);line-height:1.7}
+.onb-feats{list-style:none;margin:14px 0 6px;padding:0;display:grid;gap:8px}
+.onb-feats li{display:flex;align-items:baseline;gap:12px;padding:10px 12px;border:1px solid var(--rule2);border-radius:var(--r);background:var(--paper);font-size:13px;color:var(--ink2)}
+.onb-feats b{flex:none;min-width:58px;color:var(--ink);font-weight:600}
+#onb .sheet-foot{justify-content:space-between}
+#onb #onbNext{margin-left:auto}
+#onb .field label.switch input:disabled+*{opacity:.5}
+@media (max-width:600px){
+  #onb{padding:0}
+  #onb .sheet-in{margin:0;min-height:100%;max-width:none;border:none;border-radius:0;padding:16px 16px 0;display:flex;flex-direction:column}
+  #onb .onb-body{flex:1}
+  #onb .sheet-foot{bottom:0;margin:28px -16px 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-radius:0}
+  #onb #onbNext{flex:1}
+}
 </style>
 
 </head>
@@ -1701,6 +1725,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
       </select>
       <div class="hint">시스템 설정을 선택하면 기기의 다크 모드 설정을 따라갑니다.</div>
     </div>
+    <div class="field">
+      <label>시작 안내</label>
+      <div class="row"><button type="button" class="ghost" id="btnOnbAgain">처음 안내 다시 보기</button></div>
+      <div class="hint">캘린더 연동과 옵시디언 연동을 단계별로 다시 설정할 수 있습니다.</div>
+    </div>
 
     <h4 class="sheet-group">공부</h4>
     <div class="field">
@@ -1855,6 +1884,87 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
     <div class="row confirm-acts">
       <button class="ghost" id="confirmCancel">취소</button>
       <button class="btn" id="confirmOk">확인</button>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="onb">
+  <div class="sheet-in" role="dialog" aria-modal="true" aria-labelledby="onbTitle">
+    <div class="sheet-head">
+      <h3 id="onbTitle">Daily Dashboard 시작하기</h3>
+      <button type="button" class="ghost sm" id="onbSkip">건너뛰기</button>
+    </div>
+    <div class="onb-prog"><span class="onb-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="onbCount" aria-live="polite">1 / 3단계</span></div>
+
+    <div class="onb-body">
+    <section class="onb-step" data-step="1" aria-labelledby="onbH1">
+      <h4 class="sheet-group" id="onbH1" tabindex="-1">하루를 한 화면에서</h4>
+      <p class="onb-lead">할 일·공부 시간·루틴·습관·수면·복습을 챙기고 구글 캘린더와 함께 보는 개인 대시보드입니다.</p>
+      <ul class="onb-feats">
+        <li><b>오늘</b><span>오늘의 계획과 할 일, 습관</span></li>
+        <li><b>공부</b><span>시간 추적(스톱워치·포모도로)과 과목별 기록</span></li>
+        <li><b>일정</b><span>달력과 시험·마감 D-day</span></li>
+        <li><b>돌아보기</b><span>하루 닫기, 수면·주간 기록</span></li>
+      </ul>
+      <p class="hint">처음에는 비어 있습니다. 데이터는 이 기기의 브라우저에 저장되고, 아래 설정을 하지 않아도 모든 기능을 쓸 수 있습니다. 계정 가입이 필요 없습니다.</p>
+    </section>
+
+    <section class="onb-step" data-step="2" aria-labelledby="onbH2">
+      <h4 class="sheet-group" id="onbH2" tabindex="-1">구글 캘린더·기기 간 동기화 (선택)</h4>
+      <p class="onb-lead">본인의 구글 계정에 <b>Apps Script 웹 앱</b>(브리지)을 한 번 만들어 두면, 캘린더 일정을 불러오고 휴대폰·컴퓨터 사이에서 데이터를 맞춥니다. 웹 앱은 본인 계정에서만 실행되고, 데이터는 본인 구글 드라이브에 저장됩니다.</p>
+      <div class="field">
+        <label for="onbUrl">웹 앱 URL</label>
+        <input type="url" id="onbUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="onbToken">토큰</label>
+        <input type="text" id="onbToken" placeholder="스크립트에 적어둔 비밀 문자열" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="hint">URL을 아는 사람의 접근을 막는 열쇠입니다. 짐작하기 어려운 긴 문자열로 정하고, 어디에도 공유하지 마세요.</div>
+      </div>
+      <div class="field">
+        <div class="row">
+          <button type="button" class="btn sm" id="onbConnect">연결 확인</button>
+          <span class="status" data-cal-status aria-live="polite"><span class="dot"></span>연결 안 됨</span>
+        </div>
+        <div class="hint">이미 쓰던 웹 앱이라면 URL과 토큰만 넣으세요. 저장해 둔 데이터가 있으면 자동으로 불러옵니다.</div>
+      </div>
+      <details class="help">
+        <summary>웹 앱 만드는 방법</summary>
+        <ol>
+          <li><code>script.google.com</code>에서 <b>새 프로젝트</b>를 만들고, 기본 코드를 지운 뒤 저장소의 <code>bridge/google-calendar-bridge.gs</code> 내용을 붙여넣습니다(요구 버전 v19 이상).</li>
+          <li><b>프로젝트 설정 → 스크립트 속성</b>에 <code>TOKEN</code>을 추가하고, 본인만 아는 긴 문자열을 값으로 넣습니다. 코드 안에는 적지 않습니다.</li>
+          <li>함수 목록에서 <code>setup</code>을 골라 한 번 실행하고 권한을 승인합니다.</li>
+          <li><b>배포 → 새 배포 → 웹 앱</b>, 실행: <b>나</b> / 액세스: <b>모든 사용자</b>로 배포합니다.</li>
+          <li>발급된 <code>/exec</code> URL과 토큰을 위 칸에 넣고 <b>연결 확인</b>을 누릅니다.</li>
+        </ol>
+        <p>캘린더 연동은 설정에서 언제든 바꿀 수 있고, 직접 연동(OAuth)도 고를 수 있습니다.</p>
+      </details>
+    </section>
+
+    <section class="onb-step" data-step="3" aria-labelledby="onbH3">
+      <h4 class="sheet-group" id="onbH3" tabindex="-1">옵시디언 볼트 연동 (선택)</h4>
+      <p class="onb-lead">옵시디언을 쓰고 있고, 웹 앱이 드라이브에 올려 둔 볼트(<code>Tasks.md</code>·주간 틀·확률 노트)를 읽고 쓰게 해 둔 경우에만 필요합니다. 대부분의 사용자는 꺼 두면 됩니다.</p>
+      <div class="field">
+        <label class="switch"><input type="checkbox" id="onbVault"> 옵시디언 볼트와 연동</label>
+        <div class="hint" id="onbVaultHint">끄면 할 일은 이 대시보드 안에만 저장되고, 볼트가 필요한 칸은 모두 숨겨집니다. 설정에서 언제든 바꿀 수 있습니다.</div>
+      </div>
+      <div id="onbVaultBox">
+        <div class="field">
+          <label for="onbVaultDef">기본 섹션 (<code>## </code> 제목)</label>
+          <input type="text" id="onbVaultDef" class="w-full" placeholder="일반" maxlength="40">
+        </div>
+        <div class="field">
+          <label for="onbVaultSub">'과목'이라고 부를 섹션</label>
+          <input type="text" id="onbVaultSub" class="w-full" placeholder="학업" maxlength="40">
+          <div class="hint"><code>Tasks.md</code>에 있는 제목과 같게 적으세요.</div>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <div class="sheet-foot">
+      <button type="button" class="ghost" id="onbBack">이전</button>
+      <button type="button" class="btn" id="onbNext">시작하기</button>
     </div>
   </div>
 </div>
@@ -6792,6 +6902,117 @@ function renderAll(){
   restoreFocus();
 }
 
+/* ══ 첫 실행 안내 ═══════════════════════════════════════
+   처음 여는 사람에게만 보인다: 저장된 데이터가 없고, 브리지(URL)도 OAuth 클라이언트 ID도 없고,
+   안내를 끝낸/건너뛴 적이 없을 때. 예전부터 쓰던 사람(데이터나 브리지가 있는 쪽)에게는 절대 뜨지 않는다.
+   진행 상황은 S.settings.onboardDone 하나뿐이다. 연결 설정은 설정 시트와 같은 S.settings 칸을 쓴다. */
+let onbStep = 1, onbManual = false;
+function onbNeeded(){
+  const st = S.settings;
+  return !st.onboardDone && !(st.scriptUrl||"").trim() && !(st.clientId||"").trim() && isEmptyState();
+}
+function onbOn(){ return document.getElementById("onb").classList.contains("on"); }
+function onbVaultAvailable(){ return !!document.getElementById("onbUrl").value.trim(); }
+function onbRenderStep(){
+  document.querySelectorAll("#onb .onb-step").forEach(el=>el.classList.toggle("on", +el.dataset.step === onbStep));
+  document.querySelectorAll("#onb .onb-dots i").forEach((el,i)=>el.classList.toggle("on", i < onbStep));
+  document.getElementById("onbCount").textContent = onbStep + " / 3단계";
+  document.getElementById("onbBack").hidden = onbStep === 1;
+  const hasUrl = onbVaultAvailable();
+  document.getElementById("onbNext").textContent =
+    onbStep === 1 ? "시작하기" : onbStep === 2 ? (hasUrl ? "다음" : "나중에 연결하기") : "완료";
+  if (onbStep === 3){
+    const v = document.getElementById("onbVault");
+    v.disabled = !hasUrl; if (!hasUrl) v.checked = false;
+    document.getElementById("onbVaultHint").textContent = hasUrl
+      ? "끄면 할 일은 이 대시보드 안에만 저장되고, 볼트가 필요한 칸은 모두 숨겨집니다. 설정에서 언제든 바꿀 수 있습니다."
+      : "볼트 연동은 앞 단계에서 웹 앱을 연결해야 켤 수 있습니다. 설정에서 나중에 켤 수 있습니다.";
+    onbSyncVault();
+  }
+  const h = document.getElementById("onbH" + onbStep);
+  if (h) h.focus({preventScroll:true});
+  document.querySelector("#onb .sheet-in").scrollTop = 0; document.getElementById("onb").scrollTop = 0;
+}
+function onbSyncVault(){ document.getElementById("onbVaultBox").style.display = document.getElementById("onbVault").checked ? "" : "none"; }
+function openOnboarding(manual){
+  onbManual = !!manual; onbStep = 1;
+  const st = S.settings;
+  document.getElementById("onbUrl").value = st.scriptUrl || "";
+  document.getElementById("onbToken").value = st.scriptToken || "";
+  /* 설정 시트와 같은 규칙: 값이 없으면(예전부터 쓰던 사람) 브리지가 있을 때 켜진 것으로 본다 */
+  document.getElementById("onbVault").checked = st.vaultEnabled === undefined ? !!(st.scriptUrl||"").trim() : !!st.vaultEnabled;
+  document.getElementById("onbVaultDef").value = st.vaultDefaultSection || DEFAULTS.vaultDefaultSection;
+  document.getElementById("onbVaultSub").value = st.vaultSubjectSection || DEFAULTS.vaultSubjectSection;
+  document.getElementById("onb").classList.add("on");
+  onbRenderStep();
+}
+/* 입력한 URL·토큰을 설정에 저장한다. 처음 연결할 때 vaultEnabled를 비워 두면 "예전부터 쓰던 사람" 규칙으로
+   볼트가 켜져 버리므로, 값이 없으면 여기서 명시적으로 끈다. */
+function onbSaveConn(){
+  const url = document.getElementById("onbUrl").value.trim(), tok = document.getElementById("onbToken").value.trim();
+  const st = S.settings;
+  if (url !== (st.scriptUrl||"") || tok !== (st.scriptToken||"")){
+    st.scriptUrl = url; st.scriptToken = tok;
+    if (url){ st.calMode = "script"; if (st.vaultEnabled === undefined) st.vaultEnabled = false; }
+    save();
+  }
+  return url;
+}
+function closeOnb(){
+  document.getElementById("onb").classList.remove("on");
+  S.settings.onboardDone = true;
+  save(); renderModeLabel(); renderAll();
+  if (mode()==="script" && S.settings.scriptUrl){
+    syncCalendar({quiet:true}); fetchVaultTasks({silent:true}); fetchGoals({silent:true}); fetchRoutine({silent:true});
+  }
+}
+function onbFinish(){
+  const url = onbSaveConn(), st = S.settings;
+  st.vaultEnabled = !!url && document.getElementById("onbVault").checked;
+  if (st.vaultEnabled){
+    st.vaultDefaultSection = document.getElementById("onbVaultDef").value.trim() || DEFAULTS.vaultDefaultSection;
+    st.vaultSubjectSection = document.getElementById("onbVaultSub").value.trim() || DEFAULTS.vaultSubjectSection;
+  }
+  closeOnb();
+}
+document.getElementById("onbNext").addEventListener("click", ()=>{
+  if (onbStep === 3){ onbFinish(); return; }
+  if (onbStep === 2) onbSaveConn();
+  onbStep++; onbRenderStep();
+});
+document.getElementById("onbBack").addEventListener("click", ()=>{ if (onbStep > 1){ onbStep--; onbRenderStep(); } });
+document.getElementById("onbSkip").addEventListener("click", ()=>{ onbSaveConn(); closeOnb(); });
+document.getElementById("onbVault").addEventListener("change", onbSyncVault);
+document.getElementById("onbUrl").addEventListener("input", ()=>{
+  document.getElementById("onbNext").textContent = document.getElementById("onbUrl").value.trim() ? "다음" : "나중에 연결하기";
+});
+document.getElementById("onbConnect").addEventListener("click", async ()=>{
+  const url = document.getElementById("onbUrl").value.trim(), tok = document.getElementById("onbToken").value.trim();
+  if (!url){ toast("웹 앱 URL을 입력해 주세요."); document.getElementById("onbUrl").focus(); return; }
+  if (!tok){ toast("토큰을 입력해 주세요."); document.getElementById("onbToken").focus(); return; }
+  onbSaveConn();
+  setCalStatus("확인 중…","");
+  const t = today();
+  const d = await scriptCall({ action:"list", days:1, from:localISO(t,"00:00"), to:localISO(addDays(t,1),"00:00") });
+  if (!d) return;   /* 실패 표시와 안내는 scriptCall이 이미 했다 */
+  /* 이미 쓰던 웹 앱이면 저장돼 있던 데이터를 받아 온다 — 받았다면 새 사용자가 아니므로 안내를 닫는다 */
+  await initialSync({silent:true, render:true});
+  if (!isEmptyState()){
+    toast("연결했습니다. 저장돼 있던 데이터를 불러왔습니다.");
+    closeOnb(); return;
+  }
+  syncCalendar({quiet:true});
+  toast("연결했습니다.");
+  onbRenderStep();
+});
+document.addEventListener("keydown", e=>{
+  if (e.key === "Escape" && onbOn()) document.getElementById("onbSkip").click();
+});
+document.getElementById("btnOnbAgain").addEventListener("click", async ()=>{
+  await closeSheet();
+  openOnboarding(true);
+});
+
 /* ══ 시작 ═══════════════════════════════════════════════ */
 (async function boot(){
   const loaded = await Store.load();
@@ -6813,6 +7034,7 @@ function renderAll(){
   const carried = carryOver();
   trLoad();
   renderAll(); trEnsureTick();
+  if (onbNeeded()) openOnboarding(false);
 
   if (carried) toast("어제까지 남은 할 일 "+carried+"개를 오늘로 옮겼습니다.");
 

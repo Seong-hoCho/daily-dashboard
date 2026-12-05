@@ -503,8 +503,9 @@ li.vt [data-act="vcancel"]:hover{color:var(--signal,#C93A31)}
   .check.on::after{left:8px;top:3px;width:6px;height:12px;border-width:0 2px 2px 0}
   .list li{gap:10px;padding-top:9px;padding-bottom:9px;align-items:center}
   .close-step .cgo{min-height:38px;padding:7px 12px}
-  .gd{max-height:22px;border-radius:2px}
-  .grass{gap:3px;flex-wrap:wrap}
+  /* 습관 30일 칸: 한 줄 30칸(약 9px) 대신 2줄 × 15칸(약 20px) — 칸 사이 4px로 터치 기준(24px)도 충족 */
+  .grass{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;margin-top:10px}
+  .gd{max-height:none;width:100%;border-radius:4px}
 
 
   /* 삭제 되돌리기 */

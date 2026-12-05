@@ -5,6 +5,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<!-- CSP: 이 앱이 쓰는 곳만 허용한다. 구글 연동은 선택 기능이라 해당 주소만 열어 둔다.
+     · script.google.com / script.googleusercontent.com : Apps Script 브리지 호출(응답이 googleusercontent로 리다이렉트됨)
+     · accounts.google.com/gsi : 구글 로그인(OAuth 직접 연동), www.googleapis.com : Calendar API
+     인라인 <script>/<style>이 있어 'unsafe-inline'이 필요하다. 스크립트를 assets/js로 빼면 해시/self만으로 줄일 수 있다.
+     frame-ancestors는 meta로 지정할 수 없다(GitHub Pages는 응답 헤더를 못 바꿈). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Dashboard</title>
 <link rel="manifest" href="manifest.json">
@@ -17,9 +23,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Dashboard">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- 글꼴(Hahmlet, IBM Plex Sans KR 서브셋)은 assets/fonts/ 에서 직접 호스팅한다. 라이선스: assets/fonts/OFL-*.txt -->
+<link rel="preload" href="assets/fonts/dashboard-sans-kr-400-core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/hahmlet-700-core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -518,7 +525,7 @@ li.vt [data-act="vcancel"]:hover{color:var(--signal,#C93A31)}
    - 비교 대상은 남이 아니라 지난 7일의 나. 연속 기록을 끊었다고 벌주지 않는다.
    ═══════════════════════════════════════════════════════════════════════════ */
 :root{
-  --f-text:"IBM Plex Sans KR",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --f-text:"Dashboard Sans KR",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
   --f-num:var(--f-text);
   --f-display:"Hahmlet","Nanum Myeongjo","AppleMyungjo",serif;
   --paper:#F2F4F7; --card:#FFFFFF; --ink:#1A2238; --ink2:#525D76; --ink3:#667087;

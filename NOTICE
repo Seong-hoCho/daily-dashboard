@@ -1,0 +1,21 @@
+Daily Dashboard — third-party notices
+
+This project is an independent personal project. It is not affiliated with,
+endorsed by, or sponsored by Samsung Electronics. "Samsung" and "One UI" are
+trademarks of their respective owners and are not used by this project.
+
+Fonts (loaded at runtime from Google Fonts, not bundled in this repository)
+- Hahmlet — SIL Open Font License 1.1
+- IBM Plex Sans KR — SIL Open Font License 1.1
+  License texts: https://openfontlicense.org/ and https://fonts.google.com/
+
+Icons
+- The bottom-navigation icons are inline SVG shapes drawn in the style of
+  Material Design icons (Apache License 2.0,
+  https://github.com/google/material-design-icons). Where a shape matches a
+  Material icon, it is used under that license.
+- The app icon (icon.svg, icon-192.png, icon-512.png) is original artwork.
+
+Google services
+- Google Identity Services and the Google Calendar API are used only when the
+  user configures the optional calendar integration, under Google's terms.

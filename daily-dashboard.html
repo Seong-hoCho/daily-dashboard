@@ -123,7 +123,8 @@ textarea{width:100%;resize:vertical;line-height:1.75}
 .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px}
 .legend span{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ink2)}
 .daybox{border-top:1px solid var(--rule2);margin-top:14px;padding-top:13px}
-.daybox h4{margin:0 0 9px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.daybox-head{margin:0 0 9px;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.daybox-head h3{margin:0;font-size:13px;font-weight:600;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .dl-item{display:flex;gap:9px;padding:6px 0;border-bottom:1px solid var(--rule2);align-items:baseline;font-size:13px}
 .dl-item:last-child{border-bottom:none}
 .dl-kind{font-family:var(--f-num);font-size:10px;letter-spacing:.06em;width:56px;flex:none}
@@ -1203,11 +1204,58 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
   .hb-detail.open{display:block;overflow:visible}
   .hb-line{margin-top:10px}
 }
+
+/* ═════════════════════════════════════════════════════════════════
+   접근성 보정 (WCAG 2.1 AA) — 기존 규칙을 덮어쓰는 마지막 층
+   - 대비: 글자 4.5:1, 입력칸 테두리·체크 칸 3:1. 파란 톤은 유지하고 명도만 조금 옮겼다.
+   - 터치: 폰에서 눌러야 하는 것은 44px 이상(체크 칸은 모양은 그대로, 누르는 영역만 넓힘)
+   - 낭독기 전용 글, 키보드 포커스 고리, 동작 줄이기
+   ═════════════════════════════════════════════════════════════════ */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.nav-badge::after{content:" " attr(data-sr);position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+/* 입력칸 테두리 — 칸의 경계가 3:1 이상이어야 입력칸인 줄 안다(기존 --rule은 1.4:1) */
+:root{--field-line:#7F8AA3;--input-dark-border:#66708C}
+[data-theme="dark"]{--field-line:#66708C}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--field-line:#66708C}}
+input[type=text],input[type=date],input[type=time],input[type=number],input[type=url],select,textarea{border-color:var(--field-line)}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+/* 입력칸은 포커스 때 테두리색만 바뀌어 키보드로 옮겨 다니면 놓치기 쉽다 — 고리를 되살린다 */
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* 달력: 일요일·이번 달 밖의 날짜도 글자 대비 4.5:1을 지킨다(투명도로 흐리게 하지 않는다) */
+.cell.sun .dnum{opacity:1}
+.cell.out{opacity:1}
+.cell.out .dnum{color:var(--ink3)}
+.cell.out.sun .dnum{color:var(--ink3)}
+.cell.out .marks{opacity:.45}
+/* 연한 파란 바탕(--accent-soft) 위의 보조 글자는 ink3(4.1:1) 대신 ink2 */
+.close-step.ok .cgo{color:var(--ink2)}
+/* 어두운 모드의 빨간 칩: 흰 글자(2.5:1) 대신 바탕색 글자 */
+[data-theme="dark"] .card>h2 .count.due{color:var(--on-accent)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .card>h2 .count.due{color:var(--on-accent)}}
+[data-theme="dark"] .nav-badge{color:var(--on-accent)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .nav-badge{color:var(--on-accent)}}
+/* 체크 칸: 보이는 크기는 그대로, 누르는 영역만 44px로 */
+.check::before{content:"";position:absolute;inset:-9px}
+.hb-chk:not(.on){border-color:var(--field-line)}
+@media (max-width:820px){
+  .btn{min-height:44px}
+  .ghost{min-height:44px}
+  .ghost.sm,.btn.sm,.db-acts .ghost.sm,.db-tasks .ghost.sm{min-height:44px}
+  input,select,textarea{min-height:44px}
+  .close-step .cgo{min-height:44px}
+  .wchip,#trOpenPick,.sl-view,.seg button,.gchip{min-height:44px}
+  #cardTodo #todoMain>#todoAdd{min-height:44px}
+  #calPrev,#calNext{min-width:44px}
+  details>summary{padding-block:13px}
+  .hb-chk{min-width:44px;min-height:44px}
+  .sheet-x{min-width:44px;min-height:44px}
+  .undo button{min-height:44px}
+}
 </style>
 
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
 
   <header class="top">
     <div class="top-date">
@@ -1622,7 +1670,7 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
     </section>
 
   </div>
-</div>
+</main>
 
 <div class="sheet sheet-pick" id="trSheet">
   <div class="sheet-in pick-in" role="dialog" aria-modal="true" aria-labelledby="trSheetTitle">
@@ -1679,7 +1727,7 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
       <label for="ddTitle">시험·마감 추가</label>
       <div class="row">
         <input type="text" id="ddTitle" class="grow" placeholder="이름 (예: 기말고사)">
-        <input type="date" id="ddDate">
+        <input type="date" id="ddDate" aria-label="마감 날짜">
         <button class="btn sm" id="ddAdd">추가</button>
       </div>
       <ul class="list" id="ddList"></ul>
@@ -1812,14 +1860,14 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
 </div>
 
 <nav class="mnav" id="mnav" aria-label="화면 전환">
-  <button data-go="today" class="on"><b>오늘 <i class="nav-badge" id="navToday" aria-label="오늘 남은 할 일·습관 수">0</i></b><span>계획·할 일</span></button>
-  <button data-go="study"><b>공부 <i class="nav-badge" id="navStudy" aria-label="오늘 남은 공부 블록 수">0</i></b><span>시간 추적</span></button>
-  <button data-go="plan"><b>일정 <i class="nav-badge" id="navPlan" aria-label="7일 안의 마감 수">0</i></b><span>달력·마감</span></button>
-  <button data-go="look"><b>돌아보기 <i class="nav-badge" id="navLook" aria-label="하루 닫기 남음">0</i></b><span>하루 닫기·기록</span></button>
+  <button data-go="today" class="on" aria-current="page"><b>오늘 <i class="nav-badge" id="navToday" data-sr="남은 할 일·습관">0</i></b><span>계획·할 일</span></button>
+  <button data-go="study"><b>공부 <i class="nav-badge" id="navStudy" data-sr="밀린 공부 블록">0</i></b><span>시간 추적</span></button>
+  <button data-go="plan"><b>일정 <i class="nav-badge" id="navPlan" data-sr="7일 안의 마감">0</i></b><span>달력·마감</span></button>
+  <button data-go="look"><b>돌아보기 <i class="nav-badge" id="navLook" data-sr="하루 닫기 남음">0</i></b><span>하루 닫기·기록</span></button>
 </nav>
 <div class="undo" id="undo" role="status"><span id="undoMsg"></span><button id="undoBtn">되돌리기</button></div>
 <div class="tip" id="tip"></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 
 <script>
@@ -2231,7 +2279,7 @@ function confirmDialog(msg){
 /* 대화상자 접근성 — 설정·확인 창이 열려 있는 동안 뒤 화면은 inert로 막아 Tab·낭독기가
    빠져나가지 않게 한다. 확인 창이 설정 위에 뜨면 설정도 막는다. 닫히면 열기 전 포커스로 돌아간다 */
 (function(){
-  const sheets = [document.getElementById("sheet"), document.getElementById("confirmSheet")];
+  const sheets = [document.getElementById("sheet"), document.getElementById("confirmSheet"), document.getElementById("trSheet")];
   const back = [document.querySelector(".wrap"), document.getElementById("mnav")];
   const returnTo = new Map();
   /* 확인 창은 열자마자 '확인'에 포커스를 준다 — 그 전에 있던 자리를 알기 위해 직전 포커스를 둔다 */
@@ -2242,6 +2290,7 @@ function confirmDialog(msg){
     const open = sheets.filter(x=>x.classList.contains("on"));
     back.forEach(el=>{ if (el) el.inert = open.length > 0; });
     sheets[0].inert = sheets[0].classList.contains("on") && sheets[1].classList.contains("on");
+    sheets[2].inert = sheets[2].classList.contains("on") && sheets[1].classList.contains("on");
   }
   const mo = new MutationObserver(recs=>recs.forEach(r=>{
     const el = r.target, on = el.classList.contains("on"), was = (r.oldValue||"").split(/\s+/).includes("on");
@@ -2416,12 +2465,12 @@ function renderCalendar(){
                    hasJr?"기록 있음":""].filter(Boolean).join(" · ");
     const dow = new Date(d+"T00:00:00").getDay();
     /* 낭독기에는 날짜·요일·오늘 여부와 그날의 내용을 함께 들려준다 */
-    const aria = Number(d.slice(5,7))+"월 "+Number(d.slice(8))+"일 "+DOW[dow]+"요일"+(d===t?", 오늘":"")+(title ? ", "+title : "");
+    const aria = "일, "+Number(d.slice(5,7))+"월 "+DOW[dow]+"요일"+(d===t?", 오늘":"")+(title ? ", "+title : "");
     return '<button class="cell'+(inMonth?"":" out")+(d===t?" now":"")+
-      (d===selectedDate?" sel":"")+(dow===0?" sun":"")+'" data-d="'+d+'" title="'+esc(title)+'" aria-label="'+esc(aria)+'"'+
+      (d===selectedDate?" sel":"")+(dow===0?" sun":"")+'" data-d="'+d+'" title="'+esc(title)+'"'+
       (d===selectedDate?' aria-pressed="true"':' aria-pressed="false"')+(d===t?' aria-current="date"':'')+'>'+
-      '<span class="dnum">'+Number(d.slice(8))+'</span>'+
-      '<span class="marks">'+marks+'</span></button>';
+      '<span class="dnum">'+Number(d.slice(8))+'</span><span class="sr-only">'+esc(aria)+'</span>'+
+      '<span class="marks" aria-hidden="true">'+marks+'</span></button>';
   }).join("");
   renderDayBox();
 }
@@ -2471,10 +2520,10 @@ function renderDayBox(){
   if (sm) rows+='<div class="dl-item"><span class="dl-kind k-etc">수면</span><span class="txt">'+fmtClock(sm)+'</span></div>';
 
   document.getElementById("dayBox").innerHTML =
-    '<h4><span class="mono">'+d.replace(/-/g,".")+'</span>'+
-    '<span class="eyebrow">'+dow+'요일 · '+relLabel+'</span>'+
+    '<div class="daybox-head"><h3><span class="mono">'+d.replace(/-/g,".")+'</span>'+
+    '<span class="eyebrow">'+dow+'요일 · '+relLabel+'</span></h3>'+
     '<span style="flex:1"></span>'+
-    '<button class="ghost sm" id="dayAddTodo">이 날짜에 할 일 추가</button></h4>'+
+    '<button class="ghost sm" id="dayAddTodo">이 날짜에 할 일 추가</button></div>'+
     (rows || '<div class="empty">이 날에는 기록된 내용이 없습니다.</div>');
 
   const btn = document.getElementById("dayAddTodo");
@@ -2567,7 +2616,7 @@ function renderSleep(){
     const cls = m ? (m<goal ? "short" : "") : "none";
     return '<div class="sleep-row'+(d===t?" now":"")+(sleepOpen.has(d)?" open":"")+'" data-d="'+d+'">'+
       '<span class="d">'+shortDate(d)+' '+dow+'</span>'+
-      '<button type="button" class="sl-view" aria-label="'+shortDate(d)+' 수면 기록 고치기">'+sleepViewText(d)+'</button>'+
+      '<button type="button" class="sl-view" aria-label="'+shortDate(d)+' '+esc(sleepViewText(d))+' — 수면 기록 고치기">'+sleepViewText(d)+'</button>'+
       timeSelectHtml("bed", rec.bed)+
       timeSelectHtml("wake", rec.wake)+
       '<span class="dur '+cls+'">'+(m?fmtClock(m):"—")+'</span></div>';
@@ -2790,7 +2839,7 @@ function vaultRowHtml(x){
   /* 취소(- [-])는 체크 대상이 아니다 — 원본을 옵시디언에서 정리하는 편이 맞다 */
   const lead = (x.status === "cancelled")
     ? '<i class="dot"></i>'
-    : '<button class="check'+(x.status==="done"?" on":"")+'" data-act="vtoggle" aria-label="완료 표시"></button>';
+    : '<button type="button" class="check'+(x.status==="done"?" on":"")+'" data-act="vtoggle" role="checkbox" aria-checked="'+(x.status==="done")+'" aria-label="'+esc(x.text)+' 완료"></button>';
   const editing = !!editingVault && ((editingVault.id && editingVault.id === x.id) ||
     (!editingVault.id && editingVault.raw === x.raw));
   return '<li class="vt'+cls+(editing?" is-editing":"")+'" data-vid="'+esc(x.id||"")+'" data-vline="'+x.line+'">'+
@@ -2798,8 +2847,8 @@ function vaultRowHtml(x){
     '<div class="t-body"><div class="t-text">'+esc(x.text)+'</div>'+
     '<div class="t-meta">'+meta.join("")+'</div></div>'+
     '<span class="dday'+(dd.near && x.status==="todo" ? " near" : "")+'">'+dd.label+'</span>'+
-    (x.status==="todo" ? '<button class="icon-btn" data-act="vedit" title="수정" aria-label="수정">✎</button>'+
-      '<button class="icon-btn" data-act="vcancel" title="할 일 취소 — 하지 않기로 함([-] ❌ 오늘)" aria-label="할 일 취소">⊘</button>' : "")+
+    (x.status==="todo" ? '<button class="icon-btn" data-act="vedit" title="수정" aria-label="'+esc(x.text)+' 수정">✎</button>'+
+      '<button class="icon-btn" data-act="vcancel" title="할 일 취소 — 하지 않기로 함([-] ❌ 오늘)" aria-label="'+esc(x.text)+' 할 일 취소">⊘</button>' : "")+
     '</li>';
 }
 
@@ -3791,7 +3840,7 @@ function todoRowHtml(td){
   const priLabel = { high:"중요", low:"낮음" }[td.priority] || "";
   const over = td.due && td.due<t && !td.done;
   return '<li class="'+(td.done?"done":"")+'" data-id="'+td.id+'">'+
-    '<button class="check '+(td.done?"on":"")+'" data-act="toggle" aria-label="완료 표시"></button>'+
+    '<button type="button" class="check '+(td.done?"on":"")+'" data-act="toggle" role="checkbox" aria-checked="'+(!!td.done)+'" aria-label="'+esc(td.text)+' 완료"></button>'+
     '<div class="t-body"><div class="t-text">'+esc(td.text)+'</div><div class="t-meta">'+
       (priLabel ? '<span class="pri '+td.priority+'">'+priLabel+'</span>' : "")+
       (td.tag?'<span class="tag'+(td.gcalId?" gcal":"")+'">'+esc(td.tag)+'</span>':"")+
@@ -3800,8 +3849,8 @@ function todoRowHtml(td){
       (td.carried?'<span class="carried">이월 '+td.carried+'</span>':"")+
       (td.gcalId?'<span class="synced" title="구글 캘린더와 연결됨">◇</span>':"")+
     '</div></div>'+
-    '<button class="icon-btn" data-act="cal" title="캘린더로 보내기">↗</button>'+
-    '<button class="icon-btn" data-act="del" title="삭제">×</button></li>';
+    '<button class="icon-btn" data-act="cal" title="캘린더로 보내기" aria-label="'+esc(td.text)+' 캘린더로 보내기">↗</button>'+
+    '<button class="icon-btn" data-act="del" title="삭제" aria-label="'+esc(td.text)+' 삭제">×</button></li>';
 }
 /* 완료 항목은 목록이 쌓이면 전체 가독성을 해치므로 별도 칸(#doneTodoList)에서 관리한다 */
 function renderTodos(){
@@ -3830,8 +3879,8 @@ function renderTodos(){
   document.getElementById("todoList").innerHTML = active.length
     ? active.map(todoRowHtml).join("")
     : (done.length
-        ? '<div class="empty">남은 할 일이 없습니다. 아래 완료 목록을 확인해 보세요.</div>'
-        : '<div class="empty">할 일이 없습니다. 위에 입력해 추가하세요.</div>');
+        ? '<li class="empty">남은 할 일이 없습니다. 아래 완료 목록을 확인해 보세요.</li>'
+        : '<li class="empty">할 일이 없습니다. 위에 입력해 추가하세요.</li>');
 
   const wrap = document.getElementById("doneTodosWrap");
   const head = document.getElementById("doneTodosHead");
@@ -4965,7 +5014,7 @@ function dayTaskHtml(x, d){
     '<span class="t-text" title="'+esc(trTaskText(x))+'">다음 · '+esc(trTaskText(x))+'</span>'+
     '<span class="dday">'+dd.label+'</span></li>';
   return '<li data-vid="'+esc(x.id||"")+'" data-vline="'+x.line+'">'+
-    '<button class="check" data-act="dtoggle" aria-label="완료 표시"></button>'+
+    '<button type="button" class="check" data-act="dtoggle" role="checkbox" aria-checked="false" aria-label="'+esc(trTaskText(x))+' 완료"></button>'+
     '<span class="t-text" title="'+esc(trTaskText(x))+'">'+esc(trTaskText(x))+'</span>'+
     (vtDate(x) ? '<span class="dday'+(dd.near?" near":"")+'">'+dd.label+'</span>' : '')+
     (drop ? '<button class="ghost sm" data-act="dcancel" title="Tasks.md에서 [-] ❌ 날짜 — 밀려서 뺌으로 바꿉니다">빼기</button>' : '')+
@@ -6492,8 +6541,8 @@ function renderDeadlines(){
     ? S.deadlines.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(dd=>
         '<li data-id="'+dd.id+'"><div class="t-body"><div class="t-text">'+esc(dd.title)+
         '</div><div class="t-meta"><span class="due">'+dd.date+'</span></div></div>'+
-        '<button class="icon-btn" data-act="deldd">×</button></li>').join("")
-    : '<div class="empty">등록된 일정이 없습니다.</div>';
+        '<button class="icon-btn" data-act="deldd" title="삭제" aria-label="'+esc(dd.title)+' 삭제">×</button></li>').join("")
+    : '<li class="empty">등록된 일정이 없습니다.</li>';
 }
 document.getElementById("ddAdd").addEventListener("click", ()=>{
   const title = document.getElementById("ddTitle").value.trim();
@@ -6561,7 +6610,7 @@ function showTab(t, restoreScroll=true){
   const previous = document.body.dataset.mtab;
   if (previous && MOBILE.matches) tabScrollPositions[previous] = window.scrollY;
   document.body.dataset.mtab = t;
-  document.querySelectorAll("#mnav button").forEach(b=>b.classList.toggle("on", b.dataset.go===t));
+  document.querySelectorAll("#mnav button").forEach(b=>{ const on = b.dataset.go===t; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   try{ localStorage.setItem("dd-mtab", t); }catch(e){}
   if (MOBILE.matches && restoreScroll){
     requestAnimationFrame(()=>window.scrollTo({top:tabScrollPositions[t]||0, behavior:"auto"}));
@@ -6690,6 +6739,43 @@ function applyVaultMode(){
     : "시험·제출처럼 날짜가 정해진 마감이면 체크 — 달력 빨간 점과 머리말 D-day에 나타납니다";
 }
 
+/* 키보드·낭독기 접근성 — 목록 단추(완료·삭제 등)를 키보드로 눌러 목록이 다시 그려지면
+   포커스가 문서 맨 위로 날아간다. 누른 단추를 기억해 두었다가 다시 그린 뒤 같은 자리로 돌려놓는다.
+   그 단추가 없어졌으면(삭제·완료 목록으로 이동) 그 카드의 제목으로 보낸다 */
+let focusMemo = null;
+document.addEventListener("click", e=>{
+  focusMemo = null;
+  if (e.detail !== 0) return;   // 포인터가 아니라 키보드(Enter·Space)로 누른 경우만
+  const b = e.target.closest && e.target.closest("li button[data-act]"); if (!b) return;
+  const li = b.closest("li"); const key = li.dataset.id ? "data-id" : (li.dataset.vid ? "data-vid" : null);
+  if (!key) return;
+  const sec = b.closest("section"); const head = sec && sec.querySelector("h2");
+  if (head && !head.hasAttribute("tabindex")) head.setAttribute("tabindex","-1");
+  focusMemo = { sel:'li['+key+'="'+CSS.escape(li.getAttribute(key))+'"] button[data-act="'+b.dataset.act+'"]', head, at:Date.now() };
+}, true);
+function restoreFocus(){
+  const m = focusMemo; if (!m || Date.now() - m.at > 5000) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && document.contains(a)) return;
+  const el = document.querySelector(m.sel);
+  if (el) el.focus({preventScroll:true});
+  if (document.activeElement !== el && m.head) m.head.focus({preventScroll:true});   // 접힌 완료 목록 등 보이지 않는 자리면 카드 제목으로
+  focusMemo = null;
+}
+/* 동작 줄이기 설정을 쓰는 사람에게는 코드가 부르는 부드러운 스크롤도 끈다 */
+(function(){
+  const rm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const orig = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function(o){
+    if (rm.matches && o && typeof o === "object" && o.behavior === "smooth") o = Object.assign({}, o, { behavior:"auto" });
+    return orig.call(this, o);
+  };
+  const origTo = window.scrollTo.bind(window);
+  window.scrollTo = function(a, b){
+    if (rm.matches && a && typeof a === "object" && a.behavior === "smooth") a = Object.assign({}, a, { behavior:"auto" });
+    return origTo(a, b);
+  };
+})();
 function renderAll(){
   applyVaultMode();
   const steps = [
@@ -6703,6 +6789,7 @@ function renderAll(){
     catch(err){ console.error("렌더 오류:", fn.name || "(익명)", err); }
   });
   ["closeCount","todoCount","reviewDue","stHours"].forEach(pulseValue);
+  restoreFocus();
 }
 
 /* ══ 시작 ═══════════════════════════════════════════════ */

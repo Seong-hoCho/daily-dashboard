@@ -1094,8 +1094,6 @@ Object.assign(I18N_DICT.en, {
     "Day to view",
   "주간":
     "Week",
-  "블록을 다른 시각·요일로 옮기는 모드":
-    "Mode for moving blocks to another time or day",
   "새로고침":
     "Refresh",
   "요일 고르기":
@@ -1114,8 +1112,6 @@ Object.assign(I18N_DICT.en, {
     "<b>Start</b> — starts the time tracker with this block's subject (it works even after the end time).",
   "<b>주간</b> — 오늘부터 7일의 블록을 08:00~24:00 시간표로 본다(폰은 요일 탭). 빈 시간도 '빈 시간'으로 보인다":
     "<b>Week</b> — shows the next 7 days of blocks as a 08:00–24:00 timetable (day tabs on a phone). Free time shows up as “Free time” too.",
-  "<b>블록 수정</b> — 이 모드에서만 블록을 옮길 수 있다. 블록의 '고르기' → 빈 시간의 '여기로'(또는 '시각 지정'). 다른 요일로 옮기려면 고른 뒤 주간에서 요일을 바꾼다. '원래 자리로'로 되돌린다. 주간-틀.md는 바뀌지 않는다(그날만)":
-    "<b>Edit blocks</b> — blocks can only be moved in this mode. Press “Pick” on a block, then “Move here” (or “Set time”) on a free slot. To move to another day, pick the block and then change the day in Week. “Back to original” undoes it. weekly-template.md is not changed (that day only).",
   "<b>했음</b> — 타이머 없이 끝낸 블록을 했다고 표시한다":
     "<b>Done</b> — marks a block as done without using the timer.",
   "<b>감축 N분</b> — 오늘은 N분만 한다":
@@ -1606,4 +1602,108 @@ Object.assign(I18N_DICT.en, {
     "Privacy notice",
   "이 앱에는 서버가 없습니다. 입력한 내용은 이 기기의 브라우저 저장소에만 있고, 직접 연동한 경우에만 본인의 Google 계정(Apps Script·캘린더)으로 전송됩니다. 백업 JSON에는 일기·수면·기록이 그대로 들어 있으니 공유하지 마세요. 글꼴은 이 앱에 포함되어 있어 글꼴 때문에 외부로 나가는 요청은 없습니다.":
     "This app has no server. What you enter stays in this device's browser storage, and is sent only to your own Google account (Apps Script, Calendar) if you set up a link. The backup JSON contains your journal, sleep and records as they are, so do not share it. Fonts are bundled with the app, so no request goes out for them.",
+  "블록을 다른 시각·요일로 옮기고, 매주 반복(주간-틀.md)도 고치는 모드":
+    "Move blocks to another time or day, and edit the weekly repeat (weekly-template.md)",
+  "<b>블록 수정</b> — 이 모드에서만 블록을 옮길 수 있다. 블록의 '고르기' → 빈 시간의 '여기로'(또는 '시각 지정'). 다른 요일로 옮기려면 고른 뒤 주간에서 요일을 바꾼다. '원래 자리로'로 되돌린다. 고르기는 그날만 옮기고 주간-틀.md는 바뀌지 않는다":
+    "<b>Edit blocks</b> — blocks can only be moved in this mode. Press “Pick” on a block, then “Move here” (or “Set time”) on a free slot. To move to another day, pick the block and then change the day in Week. “Back to original” undoes it. Picking moves it for that day only; weekly-template.md is not changed.",
+  "<b>매주 고치기</b> — 블록 수정 모드에서 블록의 '매주 고치기'나 위쪽 '블록 추가'로 주간-틀.md의 표를 직접 고친다. 요일·시각·이름·과목·최소판을 바꾸거나 블록을 새로 넣고 지울 수 있으며 매주 반복에 반영된다. 지운 블록은 '지운 블록'에서 복원한다. 옵시디언에서는 Pull하면 보인다":
+    "<b>Edit weekly</b> — in Edit-blocks mode, use a block's “Edit weekly” or “Add block” at the top to edit the table in weekly-template.md directly. You can change days, times, name, subject and minimum version, or add and delete blocks, and it applies every week. Deleted blocks can be restored from “Deleted blocks”. In Obsidian they show up after a Pull.",
+  "블록 고치기 (매주)":
+    "Edit block (weekly)",
+  "블록 추가 (매주)":
+    "Add block (weekly)",
+  "주간-틀.md의 표를 고칩니다 — 매주 반복에 반영됩니다. 이 날만 옮기려면 '고르기'를 쓰세요.":
+    "This edits the table in weekly-template.md and applies every week. To move a block for one day only, use “Pick”.",
+  "요일":
+    "Days",
+  "평일":
+    "Weekdays",
+  "주말":
+    "Weekend",
+  "매일":
+    "Every day",
+  "끝":
+    "End",
+  "종류":
+    "Type",
+  "할 일 (블록 이름)":
+    "Task (block name)",
+  "과목 <small class=\"mini\">Tasks.md ### 제목의 앞부분 · 여러 개는 쉼표</small>":
+    "Subject <small class=\"mini\">start of a Tasks.md ### heading · separate several with commas</small>",
+  "비우면 할 일이 붙지 않습니다":
+    "Leave empty to attach no tasks",
+  "과목 고르기":
+    "Pick subjects",
+  "끝나는 조건":
+    "Finish when",
+  "이걸 하면 블록이 끝난 것 (한 줄)":
+    "Doing this finishes the block (one line)",
+  "밀렸을 때 (최소판)":
+    "When behind (minimum version)",
+  "줄이지 않음":
+    "Don't shorten",
+  "먼저 뺌":
+    "Drop first",
+  "분으로 줄임":
+    "Shorten to minutes",
+  "분":
+    "min",
+  "줄일 분":
+    "Minutes to shorten to",
+  "매주에서 지우기":
+    "Delete from weekly",
+  "주간-틀.md의 이 블록을 고칩니다 — 매주 반복에 반영":
+    "Edits this block in weekly-template.md — applies every week",
+  "매주 고치기":
+    "Edit weekly",
+  "주간-틀.md에 새 블록을 더합니다 — 매주 반복":
+    "Adds a new block to weekly-template.md — repeats every week",
+  "블록 추가":
+    "Add block",
+  "주간-틀.md 사본이 여러 개라 매주 고치기는 쉽니다 — Drive에서 옛 사본을 정리하세요.":
+    "There are several copies of weekly-template.md, so weekly editing is paused — clean up the old copies in Drive.",
+  "매주 고치려면 Apps Script 브리지를 v{ver} 이상으로 배포하세요.":
+    "To edit weekly, deploy the Apps Script bridge as v{ver} or newer.",
+  "고르기 = 이 날만 옮김 · 매주 고치기 = 주간-틀.md를 고침":
+    "Pick = move for this day only · Edit weekly = edits weekly-template.md",
+  "주간-틀.md가 그 사이에 바뀌어 저장하지 않았습니다 — 최신 표로 다시 불러왔으니 확인하고 다시 해 주세요.":
+    "weekly-template.md changed in the meantime, so nothing was saved — the latest table has been reloaded; please check and try again.",
+  "{hint} — 매주 고치기를 쓰려면 필요합니다.":
+    "{hint} — needed for weekly editing.",
+  "주간-틀.md를 고치지 못했습니다: {v}":
+    "Couldn't edit weekly-template.md: {v}",
+  "요일을 하나 이상 고르세요.":
+    "Pick at least one day.",
+  "시작·끝 시각을 입력하세요.":
+    "Enter the start and end times.",
+  "끝이 시작보다 늦어야 합니다.":
+    "The end must be later than the start.",
+  "할 일(블록 이름)을 입력하세요.":
+    "Enter the task (block name).",
+  "최소판은 블록보다 짧은 분이어야 합니다.":
+    "The minimum version must be shorter than the block, in minutes.",
+  "겹치는 블록: {join}":
+    "Overlaps: {join}",
+  "'{title}'이(가) 다른 블록과 겹칩니다: {join} — 그래도 저장할까요?":
+    "“{title}” overlaps another block: {join} — save anyway?",
+  "'{title}'을(를) 주간-틀.md에 더했습니다 — 옵시디언에서 Pull하면 보입니다.":
+    "Added “{title}” to weekly-template.md — it shows in Obsidian after a Pull.",
+  "'{title}'을(를) 주간-틀.md에서 고쳤습니다 — 매주 반복에 반영됩니다. 옵시디언에서 Pull하면 보입니다.":
+    "Updated “{title}” in weekly-template.md — it applies every week and shows in Obsidian after a Pull.",
+  "'{title}'을(를) 매주에서 지울까요? 주간-틀.md의 '지운 블록' 표로 옮겨지고, 이 화면의 '지운 블록'에서 되살릴 수 있습니다.":
+    "Delete “{title}” from the weekly plan? It moves to the “Deleted blocks” table in weekly-template.md and can be restored from “Deleted blocks” on this screen.",
+  "'{title}'을(를) 지웠습니다 — 수정 모드 아래 '지운 블록'에서 복원할 수 있습니다.":
+    "Deleted “{title}” — restore it from “Deleted blocks” below, in edit mode.",
+  "지운 블록 {n}개":
+    "{n} deleted {n:block|blocks}",
+  "복원":
+    "Restore",
+  "완전히 지우기":
+    "Delete for good",
+  "'{title}'을(를) 되살렸습니다.":
+    "Restored “{title}”.",
+  "'{title}'을(를) 주간-틀.md에서 완전히 지울까요? 되돌릴 수 없습니다.":
+    "Delete “{title}” from weekly-template.md for good? This can't be undone.",
+  "'{title}'을(를) 완전히 지웠습니다.":
+    "Deleted “{title}” for good.",
 });

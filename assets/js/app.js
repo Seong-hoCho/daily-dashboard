@@ -211,8 +211,9 @@ function save(){
    반환: 파싱된 JSON 객체, 실패 시 { ok:false, error, network:true } */
 /* 대시보드가 요구하는 Apps Script 브리지 버전 — 브리지 파일(bridge/google-calendar-bridge.gs)의
    BRIDGE_VERSION과 같아야 한다. 브리지 기능을 바꿀 때 두 곳을 함께 올린다.
-   v19: 할 일 수정·취소·결과/이유 필드, 과목·주제 제목(headings), 목표(getGoals)·주간 틀(getRoutine) 읽기. */
-const BRIDGE_VERSION_REQUIRED = 19;
+   v19: 할 일 수정·취소·결과/이유 필드, 과목·주제 제목(headings), 목표(getGoals)·주간 틀(getRoutine) 읽기.
+   v20: 주간 틀 행 쓰기(applyRoutine) — '블록 수정'의 '매주 고치기'. 쓰기 말고는 v19로도 동작한다. */
+const BRIDGE_VERSION_REQUIRED = 20;
 function bridgeHint(){ return tx("Apps Script 브리지를 v{ver} 이상으로 배포해야 합니다", {ver:BRIDGE_VERSION_REQUIRED}); }
 const BRIDGE_TIMEOUT = 20000;
 const BRIDGE_READ_ACTIONS = { list:1, loadState:1, getTasks:1, getGoals:1, getRoutine:1 };
@@ -542,7 +543,7 @@ function confirmDialog(msg){
 /* 대화상자 접근성 — 설정·확인 창이 열려 있는 동안 뒤 화면은 inert로 막아 Tab·낭독기가
    빠져나가지 않게 한다. 확인 창이 설정 위에 뜨면 설정도 막는다. 닫히면 열기 전 포커스로 돌아간다 */
 (function(){
-  const sheets = [document.getElementById("sheet"), document.getElementById("confirmSheet"), document.getElementById("trSheet")];
+  const sheets = [document.getElementById("sheet"), document.getElementById("confirmSheet"), document.getElementById("trSheet"), document.getElementById("blkSheet")];
   const back = [document.querySelector(".wrap"), document.getElementById("mnav")];
   const returnTo = new Map();
   /* 확인 창은 열자마자 '확인'에 포커스를 준다 — 그 전에 있던 자리를 알기 위해 직전 포커스를 둔다 */
@@ -554,6 +555,7 @@ function confirmDialog(msg){
     back.forEach(el=>{ if (el) el.inert = open.length > 0; });
     sheets[0].inert = sheets[0].classList.contains("on") && sheets[1].classList.contains("on");
     sheets[2].inert = sheets[2].classList.contains("on") && sheets[1].classList.contains("on");
+    sheets[3].inert = sheets[3].classList.contains("on") && sheets[1].classList.contains("on");
   }
   const mo = new MutationObserver(recs=>recs.forEach(r=>{
     const el = r.target, on = el.classList.contains("on"), was = (r.oldValue||"").split(/\s+/).includes("on");
@@ -2973,6 +2975,15 @@ function routineErrorText(res){
   if (res && res.ok && !Array.isArray(res.blocks)) return tx("웹 앱 응답에 블록이 없습니다");
   return vaultErrorText(res);
 }
+/* 브리지 응답(getRoutine·applyRoutine 공통)을 틀 데이터로. v20 브리지만 raw·removed·writable을 준다 */
+function setRoutineData(res){
+  routineErr = null;
+  routineData = { schema: res.schema, blocks: res.blocks, config: res.config || null,
+    warnings: Array.isArray(res.warnings) ? res.warnings : [], modifiedTime: res.modifiedTime || null,
+    removed: Array.isArray(res.removed) ? res.removed : [], v20: Array.isArray(res.removed), writable: res.writable !== false };
+  routineAt = new Date();
+  try{ localStorage.setItem(DAY_CACHE, JSON.stringify(routineData)); }catch(e){}
+}
 async function fetchRoutine(opts){
   opts = opts || {};
   if (!goalsLinked()){ renderDay(); return; }
@@ -2982,11 +2993,7 @@ async function fetchRoutine(opts){
     if (!opts.silent) toast(tx("주간 틀을 불러오지 못했습니다 — {routineErr}",{routineErr:routineErr}));
     return;
   }
-  routineErr = null;
-  routineData = { schema: res.schema, blocks: res.blocks, config: res.config || null,
-    warnings: Array.isArray(res.warnings) ? res.warnings : [], modifiedTime: res.modifiedTime || null };
-  routineAt = new Date();
-  try{ localStorage.setItem(DAY_CACHE, JSON.stringify(routineData)); }catch(e){}
+  setRoutineData(res);
   renderDay();
   if (!opts.silent) toast(tx("주간 틀 블록 {n}개를 불러왔습니다.",{n:res.blocks.length}));
 }
@@ -3271,6 +3278,8 @@ function dayBlockHtml(b, d, ctx){
     }
     if (b.shifted || b.movedFrom || (plan && plan.k === "move"))
       acts.push("<button class=\"ghost sm\" data-act=\"dorig\">"+tx("원래 자리로")+"</button>");
+    if (blkCanWrite() && blkTplOf(b))
+      acts.push("<button class=\"ghost sm\" data-act=\"dtpl\" title=\""+tx("주간-틀.md의 이 블록을 고칩니다 — 매주 반복에 반영")+"\">"+tx("매주 고치기")+"</button>");
   } else if (b.kind !== "class"){
     if (plan){
       acts.push("<button class=\"ghost sm\" data-act=\"dundo\">"+tx("되돌리기")+"</button>");
@@ -3355,9 +3364,13 @@ function dayChipsHtml(ctx){
   return h;
 }
 function dayEditBarHtml(){
-  const pb = dayPickBlock();
-  if (!pb) return "<span class=\"grow\"><b>"+tx("블록 수정")+"</b> "+tx("— 옮길 블록의 '고르기'를 누르세요. 다른 요일로 옮기려면 고른 뒤 '주간'에서 요일을 바꿉니다.")+"</span><button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
-  return "<span class=\"grow\"><b>"+esc(pb.title)+"</b>"+tx("({dayWhere}, {fmtClock}) 고름 — 빈 시간의 '여기로'를 누르세요.",{dayWhere:dayWhere(dayPick.date, pb.start),fmtClock:fmtClock(pb.end - pb.start)})+"</span><button class=\"ghost sm\" data-act=\"dputany\">"+tx("시각 지정")+"</button><button class=\"ghost sm\" data-act=\"dunpick\">"+tx("고르기 취소")+"</button><button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
+  const pb = dayPickBlock(), cw = blkCanWrite();
+  /* 매주 고치기(주간-틀.md): 브리지가 v20이고 사본이 하나일 때만. 아니면 이유를 한 줄로 */
+  const add = cw ? "<button class=\"ghost sm\" data-act=\"dtpladd\" title=\""+tx("주간-틀.md에 새 블록을 더합니다 — 매주 반복")+"\">"+tx("블록 추가")+"</button>" : "";
+  const why = cw ? "" : "<span class=\"mini grow\">"+(routineData && routineData.v20 ? tx("주간-틀.md 사본이 여러 개라 매주 고치기는 쉽니다 — Drive에서 옛 사본을 정리하세요.") : tx("매주 고치려면 Apps Script 브리지를 v{ver} 이상으로 배포하세요.",{ver:BRIDGE_VERSION_REQUIRED}))+"</span>";
+  if (!pb) return "<span class=\"grow\"><b>"+tx("블록 수정")+"</b> "+tx("— 옮길 블록의 '고르기'를 누르세요. 다른 요일로 옮기려면 고른 뒤 '주간'에서 요일을 바꿉니다.")+"</span>"+
+    (cw ? "<span class=\"mini grow\">"+tx("고르기 = 이 날만 옮김 · 매주 고치기 = 주간-틀.md를 고침")+"</span>" : why)+add+"<button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
+  return "<span class=\"grow\"><b>"+esc(pb.title)+"</b>"+tx("({dayWhere}, {fmtClock}) 고름 — 빈 시간의 '여기로'를 누르세요.",{dayWhere:dayWhere(dayPick.date, pb.start),fmtClock:fmtClock(pb.end - pb.start)})+"</span><button class=\"ghost sm\" data-act=\"dputany\">"+tx("시각 지정")+"</button>"+(cw && blkTplOf(pb) ? "<button class=\"ghost sm\" data-act=\"dtplpick\">"+tx("매주 고치기")+"</button>" : "")+"<button class=\"ghost sm\" data-act=\"dunpick\">"+tx("고르기 취소")+"</button><button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
 }
 
 function dayEventHtml(ev, d, ctx){
@@ -3406,6 +3419,7 @@ function renderDay(){
   const barEl = document.getElementById("dayEditBar");
   barEl.hidden = !dayEditOn || !routineData;
   if (dayEditOn && routineData) barEl.innerHTML = dayEditBarHtml();
+  renderDayRemoved();
   const wkEl = document.getElementById("dayWk"), chipEl = document.getElementById("dayChips");
   wkEl.hidden = chipEl.hidden = !(dayView === "w" && routineData);
   if (dayView === "w" && routineData){ wkEl.innerHTML = dayWeekGridHtml(ctx); chipEl.innerHTML = dayChipsHtml(ctx); }
@@ -3523,6 +3537,7 @@ document.getElementById("dayLine").addEventListener("click", async e=>{
   else if (act === "dpick"){ dayPick = { date: d, key }; renderDay(); }
   else if (act === "dunpick"){ dayPick = null; renderDay(); }
   else if (act === "dorig") dayRestore(d, b);
+  else if (act === "dtpl") blkOpen("edit", blkTplOf(b));
   else if (act === "dmin"){ dayPatch(d, key, { k:"min" }); toast(tx("'{title}' 오늘은 {min}분만 합니다 — 되돌리기로 원래대로",{title:b.title,min:b.min})); }
   else if (act === "ddone"){ dayPatch(d, key, { k:"done" }); toast(tx("'{title}' 했음으로 표시했습니다.",{title:b.title})); }
   else if (act === "dskip"){
@@ -3571,7 +3586,228 @@ document.getElementById("dayEditBar").addEventListener("click", e=>{
   if (act === "dedit-off"){ dayEditOn = false; dayPick = null; renderDay(); }
   else if (act === "dunpick"){ dayPick = null; renderDay(); }
   else if (act === "dputany") dayAskTime(addDays(today(), dayOffset));
+  else if (act === "dtpladd") blkOpen("add", null);
+  else if (act === "dtplpick"){ const pb = dayPickBlock(); if (pb && blkTplOf(pb)) blkOpen("edit", blkTplOf(pb)); }
 });
+/* ══ 매주 고치기 (브리지 v20 applyRoutine) ═══════════════
+   '블록 수정' 모드에서 주간-틀.md의 '## 블록' 표를 직접 고친다 — 블록 수정·추가·지움이 매주 반복에 반영된다.
+   '고르기'(이 날만 옮김, S.dayPlan)와 다르다: 이쪽은 표의 행을 바꾼다. 원본은 여전히 그 표 하나이고,
+   대시보드는 틀을 S에 넣지 않는다(마지막으로 읽은 것만 기기 캐시). 쓰기는 낙관적 잠금 — 그 사이 표가 바뀌었으면
+   아무것도 쓰지 않고 최신 표를 다시 보여 준다. 지운 블록은 '## 지운 블록' 표로 옮겨 복원할 수 있다. */
+function blkCanWrite(){ return !!(routineData && routineData.v20 && routineData.writable !== false && vaultEnabled()); }
+/* 오늘 화면의 블록(옮김·옮겨 옴 포함) → 표의 원래 블록. 줄 번호와 원문이 같아야 한다 */
+function blkTplOf(b){
+  if (!routineData || b.line === undefined || typeof b.raw !== "string") return null;
+  return routineData.blocks.find(x=>x.line === b.line && x.raw === b.raw) || null;
+}
+function blkDaysText(days){
+  return days.slice().sort((a,b)=>((a+6)%7) - ((b+6)%7)).map(d=>DOW[d]).join("·");
+}
+function blkMinText(m){ return m ? fmtClock(m) : ""; }
+function blkTimeVal(m){ return pad(Math.floor((m % 1440) / 60)) + ":" + pad(m % 60); }
+/* 'HH:MM' → 분. 끝이 00:00이고 시작이 그보다 이르면 24:00으로 읽는다 */
+function blkParseTime(v, isEnd, startMin){
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v||"").trim());
+  if (!m) return null;
+  let t = (+m[1])*60 + (+m[2]);
+  if (isEnd && t === 0 && startMin > 0) t = 1440;
+  return t;
+}
+let blkCur = null, blkBusy = false;   /* blkCur = { mode:"add"|"edit", tb } */
+const BLK_DAY_ORDER = [1,2,3,4,5,6,0];
+
+async function routineApply(op){
+  if (blkBusy) return null;
+  blkBusy = true;
+  const res = await bridgeFetch({ action:"applyRoutine", baseModifiedTime: routineData ? routineData.modifiedTime : null, op });
+  blkBusy = false;
+  /* 성공과 충돌 둘 다 최신 표를 싣고 온다 */
+  if (res && res.schema === ROUTINE_SCHEMA && Array.isArray(res.blocks)){ setRoutineData(res); }
+  return res;
+}
+/* 쓰기 결과를 말로. ok면 true */
+function blkReport(res, okMsg){
+  if (res && res.ok){ toast(okMsg); return true; }
+  if (res && res.conflict) toast(tx("주간-틀.md가 그 사이에 바뀌어 저장하지 않았습니다 — 최신 표로 다시 불러왔으니 확인하고 다시 해 주세요."));
+  else if (res && /알 수 없는 요청/.test(res.error||"")) toast(tx("{hint} — 매주 고치기를 쓰려면 필요합니다.",{hint:bridgeHint()}));
+  else toast(tx("주간-틀.md를 고치지 못했습니다: {v}",{v:(res ? vaultErrorText(res) : tx("연결 실패"))}));
+  return false;
+}
+
+function blkOpen(mode, tb){
+  if (!blkCanWrite() || (mode === "edit" && !tb)) return;
+  blkCur = { mode, tb };
+  const d = addDays(today(), dayOffset);
+  let v;
+  if (tb) v = { days: tb.days, start: tb.start, end: tb.end, kind: tb.kind, title: tb.title, subject: tb.subject || "", done: tb.done || "", min: tb.min, drop: tb.drop };
+  else {
+    const gap = dayGaps(d, null).find(g=>g[1] - g[0] >= 30);
+    const st = gap ? Math.max(gap[0], 0) : 9*60;
+    v = { days:[dayDow(d)], start: st, end: gap ? Math.min(gap[1], st + 60) : st + 60, kind:"study", title:"", subject:"", done:"", min:null, drop:false };
+  }
+  document.getElementById("blkHead").textContent = mode === "add" ? tx("블록 추가 (매주)") : tx("블록 고치기 (매주)");
+  document.getElementById("blkDays").innerHTML = BLK_DAY_ORDER.map(i=>"<button type=\"button\" class=\"blk-day\" data-d=\""+i+"\" aria-pressed=\""+(v.days.indexOf(i) > -1)+"\">"+DOW[i]+"</button>").join("");
+  document.getElementById("blkStart").value = blkTimeVal(v.start);
+  document.getElementById("blkEnd").value = blkTimeVal(v.end);
+  document.getElementById("blkKind").value = v.kind;
+  document.getElementById("blkName").value = v.title;
+  document.getElementById("blkSubj").value = v.subject;
+  document.getElementById("blkDone").value = v.done;
+  document.getElementById("blkMinMode").value = v.drop ? "drop" : v.min ? "min" : "";
+  document.getElementById("blkMinN").value = v.min || "";
+  document.getElementById("blkDel").hidden = mode === "add";
+  blkSubjChips(); blkMinSync(); blkWarn();
+  document.getElementById("blkSave").textContent = mode === "add" ? tx("추가") : tx("저장");
+  document.getElementById("blkSheet").classList.add("on");
+  document.getElementById("blkName").focus();
+}
+function blkClose(){ document.getElementById("blkSheet").classList.remove("on"); blkCur = null; }
+function blkSubjList(){ return document.getElementById("blkSubj").value.split(/[,，]/).map(x=>x.trim()).filter(Boolean); }
+/* 과목 칩 — Tasks.md ### 제목에서. 누르면 과목 칸에 더하고 뺀다 */
+function blkSubjChips(){
+  const cur = blkSubjList().map(x=>x.toLowerCase()), names = [];
+  trHeadSubjects().forEach(g=>g.names.forEach(n=>{ if (names.indexOf(n) < 0) names.push(n); }));
+  const el = document.getElementById("blkSubjChips");
+  el.innerHTML = names.slice(0, 24).map(n=>{
+    const on = cur.some(c=>n.toLowerCase().indexOf(c) === 0 && c);
+    return "<button type=\"button\" class=\"blk-chip\" data-n=\""+esc(n)+"\" aria-pressed=\""+on+"\">"+esc(n)+"</button>";
+  }).join("");
+  el.hidden = !names.length;
+}
+function blkMinSync(){
+  const m = document.getElementById("blkMinMode").value;
+  document.getElementById("blkMinN").hidden = m !== "min";
+}
+/* 폼 → 블록. 틀렸으면 { error } */
+function blkRead(){
+  const days = Array.from(document.querySelectorAll("#blkDays .blk-day")).filter(b=>b.getAttribute("aria-pressed") === "true").map(b=>+b.dataset.d);
+  if (!days.length) return { error: tx("요일을 하나 이상 고르세요.") };
+  const st = blkParseTime(document.getElementById("blkStart").value, false);
+  const en = st === null ? null : blkParseTime(document.getElementById("blkEnd").value, true, st);
+  if (st === null || en === null) return { error: tx("시작·끝 시각을 입력하세요.") };
+  if (en <= st) return { error: tx("끝이 시작보다 늦어야 합니다.") };
+  const title = document.getElementById("blkName").value.replace(/\s+/g, " ").trim();
+  if (!title) return { error: tx("할 일(블록 이름)을 입력하세요.") };
+  const mm = document.getElementById("blkMinMode").value;
+  let min = null, drop = false;
+  if (mm === "drop") drop = true;
+  else if (mm === "min"){
+    min = parseInt(document.getElementById("blkMinN").value, 10);
+    if (!(min >= 1 && min < en - st)) return { error: tx("최소판은 블록보다 짧은 분이어야 합니다.") };
+  }
+  return { block: { days, start: st, end: en, kind: document.getElementById("blkKind").value, title,
+    subject: blkSubjList().join(", "), done: document.getElementById("blkDone").value.replace(/\s+/g, " ").trim(), min, drop } };
+}
+/* 겹치는 다른 블록(같은 요일, 버퍼는 제외) — 저장 전에 보여 주고 한 번 더 묻는다 */
+function blkOverlaps(b){
+  if (!routineData || b.kind === "buffer") return [];
+  const out = [];
+  routineData.blocks.forEach(x=>{
+    if (x.kind === "buffer" || (blkCur && blkCur.tb && x.line === blkCur.tb.line)) return;
+    if (!(b.start < x.end && b.end > x.start)) return;
+    const shared = x.days.filter(d=>b.days.indexOf(d) > -1);
+    if (shared.length) out.push(blkDaysText(shared) + " " + dayClock(x.start) + "–" + dayClock(x.end) + " " + x.title);
+  });
+  return out;
+}
+function blkWarn(){
+  const r = blkRead(), el = document.getElementById("blkWarn");
+  const hit = r.block ? blkOverlaps(r.block) : [];
+  el.hidden = !hit.length;
+  el.textContent = hit.length ? tx("겹치는 블록: {join}",{join:hit.slice(0,3).join(" / ") + (hit.length > 3 ? " …" : "")}) : "";
+}
+/* 시작·제목이 바뀌면 S.dayPlan 키(시작|제목)도 바뀐다 — 오늘 이후의 했음·건너뜀 표시가 떨어지지 않게 옮긴다 */
+function blkMigrateKeys(oldB, newB){
+  const ok = oldB.start + "|" + oldB.title, nk = newB.start + "|" + newB.title;
+  if (ok === nk) return;
+  const t = today(); let n = 0;
+  Object.keys(S.dayPlan||{}).forEach(d=>{
+    if (d < t || !S.dayPlan[d][ok] || S.dayPlan[d][nk]) return;
+    S.dayPlan[d][nk] = S.dayPlan[d][ok]; delete S.dayPlan[d][ok]; n++;
+  });
+  if (n) save();
+}
+async function blkSave(){
+  if (!blkCur || blkBusy) return;
+  const r = blkRead();
+  if (r.error){ toast(r.error); return; }
+  const b = r.block, tb = blkCur.tb, mode = blkCur.mode;
+  const hit = blkOverlaps(b);
+  if (hit.length && !(await confirmDialog(tx("'{title}'이(가) 다른 블록과 겹칩니다: {join} — 그래도 저장할까요?",{title:b.title,join:hit.slice(0,3).join(" / ")})))) return;
+  const btn = document.getElementById("blkSave"); btn.disabled = true;
+  const res = await routineApply(mode === "add" ? { type:"add", block:b } : { type:"edit", line:tb.line, raw:tb.raw, block:b });
+  btn.disabled = false;
+  const ok = blkReport(res, mode === "add"
+    ? tx("'{title}'을(를) 주간-틀.md에 더했습니다 — 옵시디언에서 Pull하면 보입니다.",{title:b.title})
+    : tx("'{title}'을(를) 주간-틀.md에서 고쳤습니다 — 매주 반복에 반영됩니다. 옵시디언에서 Pull하면 보입니다.",{title:b.title}));
+  if (ok && mode === "edit") blkMigrateKeys(tb, b);
+  if (ok || (res && res.conflict)){ blkClose(); dayPick = null; renderDay(); }
+}
+async function blkDelete(){
+  if (!blkCur || !blkCur.tb || blkBusy) return;
+  const tb = blkCur.tb;
+  if (!(await confirmDialog(tx("'{title}'을(를) 매주에서 지울까요? 주간-틀.md의 '지운 블록' 표로 옮겨지고, 이 화면의 '지운 블록'에서 되살릴 수 있습니다.",{title:tb.title})))) return;
+  const res = await routineApply({ type:"remove", line:tb.line, raw:tb.raw });
+  const ok = blkReport(res, tx("'{title}'을(를) 지웠습니다 — 수정 모드 아래 '지운 블록'에서 복원할 수 있습니다.",{title:tb.title}));
+  if (ok || (res && res.conflict)){ blkClose(); dayPick = null; renderDay(); }
+}
+/* 지운 블록 목록 — 수정 모드에서만 */
+let dayRemovedOpen = false;
+function renderDayRemoved(){
+  const el = document.getElementById("dayRemoved");
+  const list = (routineData && routineData.removed) || [];
+  el.hidden = !(dayEditOn && blkCanWrite() && list.length);
+  if (el.hidden) return;
+  el.open = dayRemovedOpen;
+  el.querySelector("summary").textContent = tx("지운 블록 {n}개",{n:list.length});
+  el.querySelector("ul").innerHTML = list.map(x=>"<li data-line=\""+x.line+"\" data-raw=\""+esc(x.raw||"")+"\"><span class=\"rm-t\"><b>"+esc(x.title)+"</b> <small>"+esc(blkDaysText(x.days))+" "+dayClock(x.start)+"–"+dayClock(x.end)+"</small></span>"+
+    "<button type=\"button\" class=\"ghost sm\" data-act=\"rmrestore\">"+tx("복원")+"</button><button type=\"button\" class=\"ghost sm danger\" data-act=\"rmpurge\">"+tx("완전히 지우기")+"</button></li>").join("");
+}
+document.getElementById("dayRemoved").addEventListener("toggle", e=>{ dayRemovedOpen = e.target.open; });
+document.getElementById("dayRemoved").addEventListener("click", async e=>{
+  const btn = e.target.closest("button[data-act]"), li = btn && btn.closest("li[data-line]");
+  if (!li || blkBusy) return;
+  const x = ((routineData && routineData.removed) || []).find(r=>String(r.line) === li.dataset.line && r.raw === li.dataset.raw);
+  if (!x){ fetchRoutine({silent:true}); return; }
+  if (btn.dataset.act === "rmrestore"){
+    const res = await routineApply({ type:"restore", line:x.line, raw:x.raw });
+    blkReport(res, tx("'{title}'을(를) 되살렸습니다.",{title:x.title}));
+  } else if (btn.dataset.act === "rmpurge"){
+    if (!(await confirmDialog(tx("'{title}'을(를) 주간-틀.md에서 완전히 지울까요? 되돌릴 수 없습니다.",{title:x.title})))) return;
+    const res = await routineApply({ type:"purge", line:x.line, raw:x.raw });
+    blkReport(res, tx("'{title}'을(를) 완전히 지웠습니다.",{title:x.title}));
+  }
+  renderDay();
+});
+document.getElementById("blkDays").addEventListener("click", e=>{
+  const b = e.target.closest(".blk-day"); if (!b) return;
+  b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true"); blkWarn();
+});
+document.getElementById("blkPresets").addEventListener("click", e=>{
+  const p = e.target.closest("button[data-p]"); if (!p) return;
+  const set = { wk:[1,2,3,4,5], we:[6,0], all:[0,1,2,3,4,5,6] }[p.dataset.p];
+  document.querySelectorAll("#blkDays .blk-day").forEach(b=>b.setAttribute("aria-pressed", set.indexOf(+b.dataset.d) > -1 ? "true" : "false"));
+  blkWarn();
+});
+document.getElementById("blkSubjChips").addEventListener("click", e=>{
+  const c = e.target.closest(".blk-chip"); if (!c) return;
+  const n = c.dataset.n, list = blkSubjList(), i = list.findIndex(x=>n.toLowerCase().indexOf(x.toLowerCase()) === 0);
+  if (i > -1) list.splice(i, 1); else list.push(n);
+  document.getElementById("blkSubj").value = list.join(", "); blkSubjChips();
+});
+document.getElementById("blkSubj").addEventListener("input", blkSubjChips);
+["blkStart","blkEnd","blkKind","blkMinN"].forEach(id=>document.getElementById(id).addEventListener("input", blkWarn));
+document.getElementById("blkMinMode").addEventListener("change", ()=>{ blkMinSync(); blkWarn(); });
+document.getElementById("blkSave").addEventListener("click", blkSave);
+document.getElementById("blkDel").addEventListener("click", blkDelete);
+document.getElementById("blkCancel").addEventListener("click", blkClose);
+document.getElementById("blkX").addEventListener("click", blkClose);
+document.getElementById("blkSheet").addEventListener("click", e=>{ if (e.target.id === "blkSheet") blkClose(); });
+document.getElementById("blkSheet").addEventListener("keydown", e=>{
+  if (e.key === "Escape" && !document.getElementById("confirmSheet").classList.contains("on")){ e.stopPropagation(); blkClose(); }
+  else if (e.key === "Enter" && !e.isComposing && e.target.tagName === "INPUT" && e.target.type !== "time"){ e.preventDefault(); blkSave(); }
+});
+
 function daySelectWk(i){ dayOffset = Math.max(0, Math.min(6, i)); renderDay(); }
 document.getElementById("dayChips").addEventListener("click", e=>{
   const b = e.target.closest("button[data-wk]"); if (b) daySelectWk(+b.dataset.wk);

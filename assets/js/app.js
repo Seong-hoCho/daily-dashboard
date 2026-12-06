@@ -212,7 +212,7 @@ function save(){
 /* 대시보드가 요구하는 Apps Script 브리지 버전 — 브리지 파일(bridge/google-calendar-bridge.gs)의
    BRIDGE_VERSION과 같아야 한다. 브리지 기능을 바꿀 때 두 곳을 함께 올린다.
    v19: 할 일 수정·취소·결과/이유 필드, 과목·주제 제목(headings), 목표(getGoals)·주간 틀(getRoutine) 읽기.
-   v20: 주간 틀 행 쓰기(applyRoutine) — '블록 수정'의 '매주 고치기'. 쓰기 말고는 v19로도 동작한다. */
+   v20: 주간 틀 행 쓰기(applyRoutine) — '블록 수정'의 '반복 수정'. 쓰기 말고는 v19로도 동작한다. */
 const BRIDGE_VERSION_REQUIRED = 20;
 function bridgeHint(){ return tx("Apps Script 브리지를 v{ver} 이상으로 배포해야 합니다", {ver:BRIDGE_VERSION_REQUIRED}); }
 const BRIDGE_TIMEOUT = 20000;
@@ -3279,7 +3279,7 @@ function dayBlockHtml(b, d, ctx){
     if (b.shifted || b.movedFrom || (plan && plan.k === "move"))
       acts.push("<button class=\"ghost sm\" data-act=\"dorig\">"+tx("원래 자리로")+"</button>");
     if (blkCanWrite() && blkTplOf(b))
-      acts.push("<button class=\"ghost sm\" data-act=\"dtpl\" title=\""+tx("주간-틀.md의 이 블록을 고칩니다 — 매주 반복에 반영")+"\">"+tx("매주 고치기")+"</button>");
+      acts.push("<button class=\"ghost sm\" data-act=\"dtpl\" title=\""+tx("주간-틀.md의 이 블록을 고칩니다 — 매주 반복에 반영")+"\">"+tx("반복 수정")+"</button>");
   } else if (b.kind !== "class"){
     if (plan){
       acts.push("<button class=\"ghost sm\" data-act=\"dundo\">"+tx("되돌리기")+"</button>");
@@ -3365,12 +3365,12 @@ function dayChipsHtml(ctx){
 }
 function dayEditBarHtml(){
   const pb = dayPickBlock(), cw = blkCanWrite();
-  /* 매주 고치기(주간-틀.md): 브리지가 v20이고 사본이 하나일 때만. 아니면 이유를 한 줄로 */
+  /* 반복 수정(주간-틀.md): 브리지가 v20이고 사본이 하나일 때만. 아니면 이유를 한 줄로 */
   const add = cw ? "<button class=\"ghost sm\" data-act=\"dtpladd\" title=\""+tx("주간-틀.md에 새 블록을 더합니다 — 매주 반복")+"\">"+tx("블록 추가")+"</button>" : "";
-  const why = cw ? "" : "<span class=\"mini grow\">"+(routineData && routineData.v20 ? tx("주간-틀.md 사본이 여러 개라 매주 고치기는 쉽니다 — Drive에서 옛 사본을 정리하세요.") : tx("매주 고치려면 Apps Script 브리지를 v{ver} 이상으로 배포하세요.",{ver:BRIDGE_VERSION_REQUIRED}))+"</span>";
+  const why = cw ? "" : "<span class=\"mini grow\">"+(routineData && routineData.v20 ? tx("주간-틀.md 사본이 여러 개라 반복 수정은 쉽니다 — Drive에서 옛 사본을 정리하세요.") : tx("매주 고치려면 Apps Script 브리지를 v{ver} 이상으로 배포하세요.",{ver:BRIDGE_VERSION_REQUIRED}))+"</span>";
   if (!pb) return "<span class=\"grow\"><b>"+tx("블록 수정")+"</b> "+tx("— 옮길 블록의 '고르기'를 누르세요. 다른 요일로 옮기려면 고른 뒤 '주간'에서 요일을 바꿉니다.")+"</span>"+
-    (cw ? "<span class=\"mini grow\">"+tx("고르기 = 이 날만 옮김 · 매주 고치기 = 주간-틀.md를 고침")+"</span>" : why)+add+"<button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
-  return "<span class=\"grow\"><b>"+esc(pb.title)+"</b>"+tx("({dayWhere}, {fmtClock}) 고름 — 빈 시간의 '여기로'를 누르세요.",{dayWhere:dayWhere(dayPick.date, pb.start),fmtClock:fmtClock(pb.end - pb.start)})+"</span><button class=\"ghost sm\" data-act=\"dputany\">"+tx("시각 지정")+"</button>"+(cw && blkTplOf(pb) ? "<button class=\"ghost sm\" data-act=\"dtplpick\">"+tx("매주 고치기")+"</button>" : "")+"<button class=\"ghost sm\" data-act=\"dunpick\">"+tx("고르기 취소")+"</button><button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
+    (cw ? "<span class=\"mini grow\">"+tx("고르기 = 이 날만 옮김 · 반복 수정 = 주간-틀.md를 고침")+"</span>" : why)+add+"<button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
+  return "<span class=\"grow\"><b>"+esc(pb.title)+"</b>"+tx("({dayWhere}, {fmtClock}) 고름 — 빈 시간의 '여기로'를 누르세요.",{dayWhere:dayWhere(dayPick.date, pb.start),fmtClock:fmtClock(pb.end - pb.start)})+"</span><button class=\"ghost sm\" data-act=\"dputany\">"+tx("시각 지정")+"</button>"+(cw && blkTplOf(pb) ? "<button class=\"ghost sm\" data-act=\"dtplpick\">"+tx("반복 수정")+"</button>" : "")+"<button class=\"ghost sm\" data-act=\"dunpick\">"+tx("고르기 취소")+"</button><button class=\"btn sm\" data-act=\"dedit-off\">"+tx("수정 끝")+"</button>";
 }
 
 function dayEventHtml(ev, d, ctx){
@@ -3589,7 +3589,7 @@ document.getElementById("dayEditBar").addEventListener("click", e=>{
   else if (act === "dtpladd") blkOpen("add", null);
   else if (act === "dtplpick"){ const pb = dayPickBlock(); if (pb && blkTplOf(pb)) blkOpen("edit", blkTplOf(pb)); }
 });
-/* ══ 매주 고치기 (브리지 v20 applyRoutine) ═══════════════
+/* ══ 반복 수정 (브리지 v20 applyRoutine) ═══════════════
    '블록 수정' 모드에서 주간-틀.md의 '## 블록' 표를 직접 고친다 — 블록 수정·추가·지움이 매주 반복에 반영된다.
    '고르기'(이 날만 옮김, S.dayPlan)와 다르다: 이쪽은 표의 행을 바꾼다. 원본은 여전히 그 표 하나이고,
    대시보드는 틀을 S에 넣지 않는다(마지막으로 읽은 것만 기기 캐시). 쓰기는 낙관적 잠금 — 그 사이 표가 바뀌었으면
@@ -3629,7 +3629,7 @@ async function routineApply(op){
 function blkReport(res, okMsg){
   if (res && res.ok){ toast(okMsg); return true; }
   if (res && res.conflict) toast(tx("주간-틀.md가 그 사이에 바뀌어 저장하지 않았습니다 — 최신 표로 다시 불러왔으니 확인하고 다시 해 주세요."));
-  else if (res && /알 수 없는 요청/.test(res.error||"")) toast(tx("{hint} — 매주 고치기를 쓰려면 필요합니다.",{hint:bridgeHint()}));
+  else if (res && /알 수 없는 요청/.test(res.error||"")) toast(tx("{hint} — 반복 수정을 쓰려면 필요합니다.",{hint:bridgeHint()}));
   else toast(tx("주간-틀.md를 고치지 못했습니다: {v}",{v:(res ? vaultErrorText(res) : tx("연결 실패"))}));
   return false;
 }
@@ -3645,7 +3645,7 @@ function blkOpen(mode, tb){
     const st = gap ? Math.max(gap[0], 0) : 9*60;
     v = { days:[dayDow(d)], start: st, end: gap ? Math.min(gap[1], st + 60) : st + 60, kind:"study", title:"", subject:"", done:"", min:null, drop:false };
   }
-  document.getElementById("blkHead").textContent = mode === "add" ? tx("블록 추가 (매주)") : tx("블록 고치기 (매주)");
+  document.getElementById("blkHead").textContent = mode === "add" ? tx("반복 블록 추가") : tx("반복 블록 수정");
   document.getElementById("blkDays").innerHTML = BLK_DAY_ORDER.map(i=>"<button type=\"button\" class=\"blk-day\" data-d=\""+i+"\" aria-pressed=\""+(v.days.indexOf(i) > -1)+"\">"+DOW[i]+"</button>").join("");
   document.getElementById("blkStart").value = blkTimeVal(v.start);
   document.getElementById("blkEnd").value = blkTimeVal(v.end);

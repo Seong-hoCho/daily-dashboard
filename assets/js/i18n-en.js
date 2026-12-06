@@ -1606,12 +1606,12 @@ Object.assign(I18N_DICT.en, {
     "Move blocks to another time or day, and edit the weekly repeat (weekly-template.md)",
   "<b>블록 수정</b> — 이 모드에서만 블록을 옮길 수 있다. 블록의 '고르기' → 빈 시간의 '여기로'(또는 '시각 지정'). 다른 요일로 옮기려면 고른 뒤 주간에서 요일을 바꾼다. '원래 자리로'로 되돌린다. 고르기는 그날만 옮기고 주간-틀.md는 바뀌지 않는다":
     "<b>Edit blocks</b> — blocks can only be moved in this mode. Press “Pick” on a block, then “Move here” (or “Set time”) on a free slot. To move to another day, pick the block and then change the day in Week. “Back to original” undoes it. Picking moves it for that day only; weekly-template.md is not changed.",
-  "<b>매주 고치기</b> — 블록 수정 모드에서 블록의 '매주 고치기'나 위쪽 '블록 추가'로 주간-틀.md의 표를 직접 고친다. 요일·시각·이름·과목·최소판을 바꾸거나 블록을 새로 넣고 지울 수 있으며 매주 반복에 반영된다. 지운 블록은 '지운 블록'에서 복원한다. 옵시디언에서는 Pull하면 보인다":
-    "<b>Edit weekly</b> — in Edit-blocks mode, use a block's “Edit weekly” or “Add block” at the top to edit the table in weekly-template.md directly. You can change days, times, name, subject and minimum version, or add and delete blocks, and it applies every week. Deleted blocks can be restored from “Deleted blocks”. In Obsidian they show up after a Pull.",
-  "블록 고치기 (매주)":
-    "Edit block (weekly)",
-  "블록 추가 (매주)":
-    "Add block (weekly)",
+  "<b>반복 수정</b> — 블록 수정 모드에서 블록의 '반복 수정'이나 위쪽 '블록 추가'로 주간-틀.md의 표를 직접 고친다. 요일·시각·이름·과목·최소판을 바꾸거나 블록을 새로 넣고 지울 수 있으며 매주 반복에 반영된다. 지운 블록은 '지운 블록'에서 복원한다. 옵시디언에서는 Pull하면 보인다":
+    "<b>Edit repeat</b> — in Edit-blocks mode, use a block's “Edit repeat” or “Add block” at the top to edit the table in weekly-template.md directly. You can change days, times, name, subject and minimum version, or add and delete blocks, and it applies every week. Deleted blocks can be restored from “Deleted blocks”. In Obsidian they show up after a Pull.",
+  "반복 블록 수정":
+    "Edit repeating block",
+  "반복 블록 추가":
+    "Add repeating block",
   "주간-틀.md의 표를 고칩니다 — 매주 반복에 반영됩니다. 이 날만 옮기려면 '고르기'를 쓰세요.":
     "This edits the table in weekly-template.md and applies every week. To move a block for one day only, use “Pick”.",
   "요일":
@@ -1654,21 +1654,21 @@ Object.assign(I18N_DICT.en, {
     "Delete from weekly",
   "주간-틀.md의 이 블록을 고칩니다 — 매주 반복에 반영":
     "Edits this block in weekly-template.md — applies every week",
-  "매주 고치기":
-    "Edit weekly",
+  "반복 수정":
+    "Edit repeat",
   "주간-틀.md에 새 블록을 더합니다 — 매주 반복":
     "Adds a new block to weekly-template.md — repeats every week",
   "블록 추가":
     "Add block",
-  "주간-틀.md 사본이 여러 개라 매주 고치기는 쉽니다 — Drive에서 옛 사본을 정리하세요.":
+  "주간-틀.md 사본이 여러 개라 반복 수정은 쉽니다 — Drive에서 옛 사본을 정리하세요.":
     "There are several copies of weekly-template.md, so weekly editing is paused — clean up the old copies in Drive.",
   "매주 고치려면 Apps Script 브리지를 v{ver} 이상으로 배포하세요.":
     "To edit weekly, deploy the Apps Script bridge as v{ver} or newer.",
-  "고르기 = 이 날만 옮김 · 매주 고치기 = 주간-틀.md를 고침":
-    "Pick = move for this day only · Edit weekly = edits weekly-template.md",
+  "고르기 = 이 날만 옮김 · 반복 수정 = 주간-틀.md를 고침":
+    "Pick = move for this day only · Edit repeat = edits weekly-template.md",
   "주간-틀.md가 그 사이에 바뀌어 저장하지 않았습니다 — 최신 표로 다시 불러왔으니 확인하고 다시 해 주세요.":
     "weekly-template.md changed in the meantime, so nothing was saved — the latest table has been reloaded; please check and try again.",
-  "{hint} — 매주 고치기를 쓰려면 필요합니다.":
+  "{hint} — 반복 수정을 쓰려면 필요합니다.":
     "{hint} — needed for weekly editing.",
   "주간-틀.md를 고치지 못했습니다: {v}":
     "Couldn't edit weekly-template.md: {v}",

@@ -1094,8 +1094,9 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
 
 /* ── 고르기 창: 작은 화면에서는 아래에서 올라오는 시트 ── */
 .pick-in{display:flex;flex-direction:column;max-height:calc(100vh - 96px);padding-bottom:18px}
+.pick-in>*{flex-shrink:0}   /* 목록만 줄어들게 — 칩 줄이 눌려 가려지지 않도록 */
 .pick-subj{margin:10px -2px 4px;padding:2px}
-.pick-list{overflow:auto;flex:1 1 auto;min-height:160px;-webkit-overflow-scrolling:touch}
+.pick-list{overflow:auto;flex:1 1 auto;flex-shrink:1;min-height:160px;-webkit-overflow-scrolling:touch}
 .pick-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:52px;padding:10px 4px;text-align:left;
   border:none;border-bottom:1px solid var(--rule2);background:none;color:var(--ink);justify-content:center}
 .pick-item:hover{background:var(--fill)}

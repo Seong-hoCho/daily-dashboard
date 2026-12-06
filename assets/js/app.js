@@ -1334,6 +1334,7 @@ async function fetchVaultTasks(opts){
   vaultErr = null;
   vaultTasks = res.tasks; noteVaultHeads(res);
   vaultBase = res.baseModifiedTime || null;   /* 이후 쓰기 단계의 낙관적 잠금용 */
+  vaultReapplyPending();                      /* 체크를 막 눌러 아직 못 보낸 것은 화면에 그대로 둔다 */
   if (canonSessions()) renderAll();
   vaultAt = new Date();
   renderCalendar();          /* 달력 마감 점에도 반영 */
@@ -1842,8 +1843,45 @@ function vaultResultsSupported(){ return vaultTasks.length > 0 && ("result" in v
 function vtWantsResult(x){
   return (x.tags||[]).indexOf("#이정표") > -1 || /결과|발표|합격|점수|성적/.test(x.text || "");
 }
+/* 체크는 누르는 즉시 화면에 반영하고(낙관적 갱신), 브리지 응답은 뒤에서 확인한다.
+   Apps Script는 호출마다 1~3초 이상 걸려서 응답을 기다렸다 그리면 체크가 한참 뒤에 보였다.
+   - 연달아 눌러도 요청은 하나씩 차례로 보낸다(baseModifiedTime 잠금이 어긋나지 않게).
+   - 실패·충돌이면 서버 쪽 상태로 되돌리고 알린다. 쓰기는 다시 보내지 않는다 —
+     네트워크 실패는 쓰였는지 알 수 없어서, 다시 읽어 맞춘다. */
+const vaultToggleQueue = [];      /* 아직 보내지 않은 체크 { key, want, result, text } */
+let vaultToggleRunning = false;
+
+/* 항목 식별: id가 있으면 id, 없으면 줄 번호+본문(체크는 줄 번호를 바꾸지 않는다) */
+function vaultTaskKey(task){ return { id: task.id || null, line: task.line, text: task.text }; }
+function vaultFindByKey(k){
+  return vaultTasks.find(x => k.id ? x.id === k.id : (x.line === k.line && x.text === k.text)) || null;
+}
+function vaultSetLocal(task, want, result){
+  task.status = want ? "done" : "todo";
+  task.statusChar = want ? "x" : " ";
+  task.doneOn = want ? ymd(new Date()) : null;
+  if (want && typeof result === "string") task.result = result.trim() || null;
+}
+/* 서버 상태를 받은 뒤, 아직 보내지 않은 체크를 다시 얹어 화면이 되돌아가 보이지 않게 한다 */
+function vaultReapplyPending(){
+  vaultToggleQueue.forEach(it=>{ const t = vaultFindByKey(it.key); if (t) vaultSetLocal(t, it.want, it.result); });
+}
+/* 쓰기 응답을 vaultTasks에 합친다. 전체 목록(tasks)이 오면 통째로 바꾸고,
+   가벼운 응답(slim: 바뀐 줄 changed만)이면 줄 번호가 같은 항목만 바꾼다 */
+function vaultAbsorb(res){
+  if (Array.isArray(res.tasks)){ vaultTasks = res.tasks; noteVaultHeads(res); }
+  else if (res.slim && Array.isArray(res.changed)){
+    res.changed.forEach(c=>{
+      const i = vaultTasks.findIndex(x => x.line === c.line);
+      if (i > -1) vaultTasks[i] = c; else vaultTasks.push(c);
+    });
+  }
+  if (res.baseModifiedTime) vaultBase = res.baseModifiedTime;
+  vaultAt = new Date(); vaultErr = null;
+}
+function vaultRepaint(){ vaultReapplyPending(); renderCalendar(); renderVaultTasks(); }
+
 async function vaultToggle(li){
-  if (vaultBusy){ toast(tx("이전 요청을 처리 중입니다.")); return; }
   const id = li.dataset.vid || null;
   const line = Number(li.dataset.vline);
   const task = vaultTasks.find(x => (id && x.id === id) || (!id && x.line === line));
@@ -1853,53 +1891,78 @@ async function vaultToggle(li){
 
   /* 결과가 남아야 하는 항목(#이정표·'결과' 등)은 체크할 때 결과 한 줄을 묻는다([결과:: …], 브리지 v19).
      옛 브리지는 result를 모르고 버리므로 묻지 않는다 */
-  const op = { type:"toggle", id: task.id, line: task.line, raw: task.raw, done: want };
+  let result;
   if (want && vaultResultsSupported() && vtWantsResult(task)){
     const r = await promptDialog(tx("'{text}'\n\n결과를 한 줄로 남겨 두세요(비워도 됩니다). 점수·분포 같은 자세한 값은 해당 노트에 적습니다.",{text:task.text}),
       { title:tx("결과 기록"), placeholder:tx("예: 서류 탈락 / 55/80 / 합격"), okLabel:tx("완료로 표시"), value: task.result || "" });
     if (r === null) return;
-    op.result = r;
+    result = r;
   }
 
+  /* 대화상자가 떠 있는 동안 목록이 새로 읽혔을 수 있어 다시 찾는다 */
+  const cur = vaultFindByKey(vaultTaskKey(task)) || task;
+  vaultSetLocal(cur, want, result);
+  vaultToggleQueue.push({ key: vaultTaskKey(cur), want, result, text: cur.text });
   vaultBusy = true;
-  li.style.opacity = ".5";                  /* 낙관적 표시 — 성공 여부는 응답으로 확정 */
-  const res = await vaultRequest({
-    action: "applyTasks",
-    baseModifiedTime: vaultBase,
-    ops: [op]
-  });
-  vaultBusy = false;
-  li.style.opacity = "";
+  renderCalendar(); renderVaultTasks();
+  toast(want ? tx("'{text}' 완료로 표시했습니다.",{text:cur.text}) : tx("'{text}' 완료를 해제했습니다.",{text:cur.text}));
+  vaultToggleRun();
+}
+
+async function vaultToggleRun(){
+  if (vaultToggleRunning) return;
+  vaultToggleRunning = true;
+  try{
+    while (vaultToggleQueue.length){
+      const it = vaultToggleQueue.shift();
+      try{ await vaultToggleSend(it); }
+      catch(err){ console.error("체크 전송 오류", err); fetchVaultTasks({silent:true}); }
+    }
+  } finally { vaultToggleRunning = false; vaultBusy = false; }
+}
+
+async function vaultToggleSend(it){
+  const t = vaultFindByKey(it.key);
+  if (!t){
+    /* 그 사이 목록이 바뀌어 항목을 못 찾음 — 최신으로 맞추고 알린다 */
+    toast(tx("그 사이 Tasks.md가 바뀌어 최신 내용을 다시 불러왔습니다. 다시 눌러 주세요."));
+    await fetchVaultTasks({silent:true});
+    return;
+  }
+  const op = { type:"toggle", id: t.id, line: t.line, raw: t.raw, done: it.want };
+  if (typeof it.result === "string") op.result = it.result;
+  /* slim: 바뀐 줄만 돌려받는다(브리지가 모르면 전체 목록이 온다) */
+  const res = await vaultRequest({ action:"applyTasks", baseModifiedTime: vaultBase, ops: [op], slim: true });
 
   if (!res){
     toast(tx("볼트에 반영하지 못했습니다. 연결을 확인해 주세요."));
+    await fetchVaultTasks({silent:true});      /* 쓰였는지 알 수 없다 — 다시 읽어 실제 상태로 맞춘다 */
+    vaultRepaint();
     return;
   }
   if (res.conflict){
     vaultTasks = res.tasks || vaultTasks; noteVaultHeads(res);
     vaultBase = res.baseModifiedTime || vaultBase;
     vaultAt = new Date();
-    renderCalendar(); renderVaultTasks();
+    vaultRepaint();
     toast(tx("그 사이 Tasks.md가 바뀌어 최신 내용을 다시 불러왔습니다. 다시 눌러 주세요."));
     return;
   }
   if (!res.ok){
     toast(tx("볼트 반영 실패: {v}",{v:(res.error || tx("알 수 없음"))}));
-    fetchVaultTasks({silent:true});
+    await fetchVaultTasks({silent:true});
+    vaultRepaint();
     return;
   }
 
-  vaultTasks = res.tasks; noteVaultHeads(res);
-  vaultBase = res.baseModifiedTime;
-  vaultAt = new Date();
-  renderCalendar(); renderVaultTasks();
-  toast(want ? tx("'{text}' 완료로 표시했습니다.",{text:task.text}) : tx("'{text}' 완료를 해제했습니다.",{text:task.text}));
+  vaultAbsorb(res);
+  vaultRepaint();
 
   /* 쓰기가 ok를 받고도 되돌려질 수 있다 — Tasks.md는 옵시디언
      Google Drive Sync 플러그인이 올리는 사본이고, 플러그인은 로컬 변경을 우선해
      옵시디언에서 고친 내용이 올라오면 이쪽 변경을 덮어쓴다.
      잠시 뒤 다시 읽어 실제로 남았는지 확인한다. */
-  scheduleVaultVerify(task.id, want);
+  scheduleVaultVerify(t.id || (res.changed && res.changed.length ? (res.changed.find(c=>c.line===t.line)||{}).id : null), it.want);
 }
 
 function scheduleVaultVerify(id, want){

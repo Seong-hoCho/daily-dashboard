@@ -1075,8 +1075,8 @@ function vtDday(due){
 
 function vaultRowHtml(x){
   const dd = vtDday(vtDate(x));
-  const cls = x.status === "done" ? " is-done"
-            : x.status === "cancelled" ? " is-cancelled" : "";
+  const cls = (x.status === "done" ? " is-done"
+            : x.status === "cancelled" ? " is-cancelled" : "") + (x.pending ? " is-pending" : "");
   const meta = [];
   if (vtIsDeadline(x)) meta.push("<span class=\"tag dl\">"+tx("마감")+"</span>");
   if (x.section) meta.push('<span class="sec">'+esc(x.subsection ? x.section+" › "+trCleanHead(x.subsection) : x.section)+'</span>');
@@ -1848,13 +1848,22 @@ function vtWantsResult(x){
    - 연달아 눌러도 요청은 하나씩 차례로 보낸다(baseModifiedTime 잠금이 어긋나지 않게).
    - 실패·충돌이면 서버 쪽 상태로 되돌리고 알린다. 쓰기는 다시 보내지 않는다 —
      네트워크 실패는 쓰였는지 알 수 없어서, 다시 읽어 맞춘다. */
-const vaultToggleQueue = [];      /* 아직 보내지 않은 체크 { key, want, result, text } */
-let vaultToggleRunning = false;
+/* 체크·취소·등록 모두 같은 줄에 선다. 줄의 항목: { type:"toggle"|"cancel"|"add", … } */
+const vaultQueue = [];            /* 아직 보내지 않은 쓰기 */
+let vaultInflight = null;         /* 지금 응답을 기다리는 쓰기 */
+let vaultRunning = false;
+let vaultPid = 0;
 
 /* 항목 식별: id가 있으면 id, 없으면 줄 번호+본문(체크는 줄 번호를 바꾸지 않는다) */
-function vaultTaskKey(task){ return { id: task.id || null, line: task.line, text: task.text }; }
+function vaultTaskKey(task){ return { id: task.id || null, line: task.line, text: task.text, section: task.section || "", subsection: task.subsection || "" }; }
 function vaultFindByKey(k){
-  return vaultTasks.find(x => k.id ? x.id === k.id : (x.line === k.line && x.text === k.text)) || null;
+  if (k.id) return vaultTasks.find(x => x.id === k.id) || null;
+  const real = vaultTasks.filter(x => !x.pending);
+  const hit = real.find(x => x.line === k.line && x.text === k.text);
+  if (hit) return hit;
+  /* 줄이 밀렸을 수 있다(그 사이 등록·수정) — 본문과 위치가 하나만 맞으면 그것 */
+  const same = real.filter(x => x.text === k.text && (x.section||"") === k.section && (x.subsection||"") === k.subsection);
+  return same.length === 1 ? same[0] : null;
 }
 function vaultSetLocal(task, want, result){
   task.status = want ? "done" : "todo";
@@ -1862,9 +1871,31 @@ function vaultSetLocal(task, want, result){
   task.doneOn = want ? ymd(new Date()) : null;
   if (want && typeof result === "string") task.result = result.trim() || null;
 }
-/* 서버 상태를 받은 뒤, 아직 보내지 않은 체크를 다시 얹어 화면이 되돌아가 보이지 않게 한다 */
+function vaultSetCancelled(task, note){
+  task.status = "cancelled"; task.statusChar = "-";
+  task.cancelledOn = ymd(new Date());
+  const n = String(note || "").replace(/[\[\]]/g, "").replace(/\s+/g, " ").trim();
+  task.reason = n || null;
+}
+/* 아직 저장 전인 새 할 일을 목록에 임시로 끼워 보여 준다. 응답이 오면 서버 목록이 이를 대신한다 */
+function vaultPlaceholder(op, pid){
+  return { pending:true, _pid:pid, line:-1000 - pid, raw:"", id:null,
+    section: op.section, subsection: op.subsection || "", statusChar:" ", status:"todo",
+    due: op.due || null, scheduled:null, start:null, doneOn:null, cancelledOn:null, recurrence:null,
+    priority: op.priority || null, tags: op.deadline ? ["#deadline"] : [], text: op.text, result:null, reason:null };
+}
+function vaultApplyLocal(it){
+  if (it.type === "add"){
+    if (!vaultTasks.some(x => x._pid === it.pid)) vaultTasks.push(it.placeholder);
+    return;
+  }
+  const t = vaultFindByKey(it.key); if (!t) return;
+  if (it.type === "cancel") vaultSetCancelled(t, it.note); else vaultSetLocal(t, it.want, it.result);
+}
+/* 서버 상태를 받은 뒤, 아직 끝나지 않은 쓰기를 다시 얹어 화면이 되돌아가 보이지 않게 한다 */
 function vaultReapplyPending(){
-  vaultToggleQueue.forEach(it=>{ const t = vaultFindByKey(it.key); if (t) vaultSetLocal(t, it.want, it.result); });
+  if (vaultInflight) vaultApplyLocal(vaultInflight);
+  vaultQueue.forEach(vaultApplyLocal);
 }
 /* 쓰기 응답을 vaultTasks에 합친다. 전체 목록(tasks)이 오면 통째로 바꾸고,
    가벼운 응답(slim: 바뀐 줄 changed만)이면 줄 번호가 같은 항목만 바꾼다 */
@@ -1872,20 +1903,31 @@ function vaultAbsorb(res){
   if (Array.isArray(res.tasks)){ vaultTasks = res.tasks; noteVaultHeads(res); }
   else if (res.slim && Array.isArray(res.changed)){
     res.changed.forEach(c=>{
-      const i = vaultTasks.findIndex(x => x.line === c.line);
+      const i = vaultTasks.findIndex(x => !x.pending && x.line === c.line);
       if (i > -1) vaultTasks[i] = c; else vaultTasks.push(c);
     });
   }
   if (res.baseModifiedTime) vaultBase = res.baseModifiedTime;
   vaultAt = new Date(); vaultErr = null;
 }
-function vaultRepaint(){ vaultReapplyPending(); renderCalendar(); renderVaultTasks(); }
+function vaultRepaint(heavy){
+  vaultReapplyPending();
+  if (heavy) renderAll(); else { renderCalendar(); renderVaultTasks(); }
+}
+function vaultEnqueue(it){
+  vaultApplyLocal(it);
+  vaultQueue.push(it);
+  vaultBusy = true;
+  it.heavy ? renderAll() : (renderCalendar(), renderVaultTasks());
+  vaultRun();
+}
 
 async function vaultToggle(li){
   const id = li.dataset.vid || null;
   const line = Number(li.dataset.vline);
   const task = vaultTasks.find(x => (id && x.id === id) || (!id && x.line === line));
   if (!task) { fetchVaultTasks(); return; }
+  if (task.pending){ toast(tx("이전 요청을 처리 중입니다.")); return; }
 
   const want = (task.status !== "done");
 
@@ -1901,68 +1943,92 @@ async function vaultToggle(li){
 
   /* 대화상자가 떠 있는 동안 목록이 새로 읽혔을 수 있어 다시 찾는다 */
   const cur = vaultFindByKey(vaultTaskKey(task)) || task;
-  vaultSetLocal(cur, want, result);
-  vaultToggleQueue.push({ key: vaultTaskKey(cur), want, result, text: cur.text });
-  vaultBusy = true;
-  renderCalendar(); renderVaultTasks();
+  vaultEnqueue({ type:"toggle", key: vaultTaskKey(cur), want, result });
   toast(want ? tx("'{text}' 완료로 표시했습니다.",{text:cur.text}) : tx("'{text}' 완료를 해제했습니다.",{text:cur.text}));
-  vaultToggleRun();
 }
 
-async function vaultToggleRun(){
-  if (vaultToggleRunning) return;
-  vaultToggleRunning = true;
+async function vaultRun(){
+  if (vaultRunning) return;
+  vaultRunning = true;
   try{
-    while (vaultToggleQueue.length){
-      const it = vaultToggleQueue.shift();
-      try{ await vaultToggleSend(it); }
-      catch(err){ console.error("체크 전송 오류", err); fetchVaultTasks({silent:true}); }
+    while (vaultQueue.length){
+      const it = vaultQueue.shift();
+      vaultInflight = it;
+      try{ await vaultSend(it); }
+      catch(err){ console.error("볼트 쓰기 오류", err); vaultInflight = null; fetchVaultTasks({silent:true}); }
+      vaultInflight = null;
     }
-  } finally { vaultToggleRunning = false; vaultBusy = false; }
+  } finally { vaultRunning = false; vaultBusy = false; }
 }
 
-async function vaultToggleSend(it){
-  const t = vaultFindByKey(it.key);
-  if (!t){
-    /* 그 사이 목록이 바뀌어 항목을 못 찾음 — 최신으로 맞추고 알린다 */
-    toast(tx("그 사이 Tasks.md가 바뀌어 최신 내용을 다시 불러왔습니다. 다시 눌러 주세요."));
-    await fetchVaultTasks({silent:true});
-    return;
+async function vaultSend(it){
+  let op;
+  if (it.type === "add") op = it.op;
+  else {
+    const t = vaultFindByKey(it.key);
+    if (!t){
+      /* 그 사이 목록이 바뀌어 항목을 못 찾음 — 최신으로 맞추고 알린다 */
+      vaultInflight = null;
+      toast(tx("그 사이 Tasks.md가 바뀌어 최신 내용을 다시 불러왔습니다. 다시 눌러 주세요."));
+      await fetchVaultTasks({silent:true});
+      return;
+    }
+    op = it.type === "cancel"
+      ? { type:"cancel", id: t.id, line: t.line, raw: t.raw, note: it.note }
+      : { type:"toggle", id: t.id, line: t.line, raw: t.raw, done: it.want };
+    if (it.type === "toggle" && typeof it.result === "string") op.result = it.result;
   }
-  const op = { type:"toggle", id: t.id, line: t.line, raw: t.raw, done: it.want };
-  if (typeof it.result === "string") op.result = it.result;
-  /* slim: 바뀐 줄만 돌려받는다(브리지가 모르면 전체 목록이 온다) */
-  const res = await vaultRequest({ action:"applyTasks", baseModifiedTime: vaultBase, ops: [op], slim: true });
+  /* slim: 체크·취소는 바뀐 줄만 돌려받는다(브리지가 모르면 전체 목록이 온다). 등록은 줄이 밀려 전체 목록 */
+  const payload = { action:"applyTasks", baseModifiedTime: vaultBase, ops: [op] };
+  if (it.type !== "add") payload.slim = true;
+  const res = await vaultRequest(payload);
+  vaultInflight = null;
+
+  /* 등록이 실패했을 때: 임시 항목을 치우고, 입력창이 비어 있으면 쓴 글을 돌려 놓는다 */
+  const dropPlaceholder = ()=>{
+    if (it.type !== "add") return;
+    vaultTasks = vaultTasks.filter(x => x._pid !== it.pid);
+    const input = document.getElementById("todoText");
+    if (input && !input.value && !editingVault) input.value = it.op.text;
+  };
 
   if (!res){
-    toast(tx("볼트에 반영하지 못했습니다. 연결을 확인해 주세요."));
+    dropPlaceholder();
+    toast(it.type === "toggle" ? tx("볼트에 반영하지 못했습니다. 연결을 확인해 주세요.")
+      : tx("Tasks.md에 반영됐는지 확인하지 못했습니다. 목록을 다시 불러옵니다."));
     await fetchVaultTasks({silent:true});      /* 쓰였는지 알 수 없다 — 다시 읽어 실제 상태로 맞춘다 */
-    vaultRepaint();
+    vaultRepaint(it.heavy);
     return;
   }
   if (res.conflict){
+    dropPlaceholder();
     vaultTasks = res.tasks || vaultTasks; noteVaultHeads(res);
     vaultBase = res.baseModifiedTime || vaultBase;
     vaultAt = new Date();
-    vaultRepaint();
+    vaultRepaint(it.heavy);
     toast(tx("그 사이 Tasks.md가 바뀌어 최신 내용을 다시 불러왔습니다. 다시 눌러 주세요."));
     return;
   }
   if (!res.ok){
-    toast(tx("볼트 반영 실패: {v}",{v:(res.error || tx("알 수 없음"))}));
+    dropPlaceholder();
+    if (/알 수 없는 작업/.test(res.error||"") && it.hint) toast(it.hint());
+    else toast(it.type === "toggle" ? tx("볼트 반영 실패: {v}",{v:(res.error || tx("알 수 없음"))}) : it.fail(res.error || tx("알 수 없음")));
     await fetchVaultTasks({silent:true});
-    vaultRepaint();
+    vaultRepaint(it.heavy);
     return;
   }
 
   vaultAbsorb(res);
-  vaultRepaint();
+  vaultRepaint(it.heavy);
 
   /* 쓰기가 ok를 받고도 되돌려질 수 있다 — Tasks.md는 옵시디언
      Google Drive Sync 플러그인이 올리는 사본이고, 플러그인은 로컬 변경을 우선해
      옵시디언에서 고친 내용이 올라오면 이쪽 변경을 덮어쓴다.
-     잠시 뒤 다시 읽어 실제로 남았는지 확인한다. */
-  scheduleVaultVerify(t.id || (res.changed && res.changed.length ? (res.changed.find(c=>c.line===t.line)||{}).id : null), it.want);
+     잠시 뒤 다시 읽어 실제로 남았는지 확인한다(체크만). */
+  if (it.type === "toggle"){
+    const sent = res.changed ? res.changed.find(c => c.line === op.line) : null;
+    scheduleVaultVerify(op.id || (sent && sent.id) || null, it.want);
+  }
 }
 
 function scheduleVaultVerify(id, want){
@@ -1996,27 +2062,24 @@ document.getElementById("vaultList").addEventListener("click", e=>{
    이유는 비워도 된다. 되돌리기는 옵시디언에서 한다 — 브리지는 취소를 풀지 못한다 */
 async function vaultCancel(li, opts){
   opts = opts || {};
-  if (vaultBusy || todoBusy){ toast(tx("이전 요청을 처리 중입니다.")); return false; }
+  if (todoBusy){ toast(tx("이전 요청을 처리 중입니다.")); return false; }
   const id = (li && li.dataset.vid) || opts.id || null;
   const line = li ? Number(li.dataset.vline) : opts.line;
   const task = vaultTasks.find(x => (id && x.id === id) || (!id && x.line === line));
   if (!task){ fetchVaultTasks(); return false; }
+  if (task.pending){ toast(tx("이전 요청을 처리 중입니다.")); return false; }
   if (task.status !== "todo"){ toast(tx("열린 할 일만 취소할 수 있습니다.")); return false; }
   const why = await promptDialog(tx("'{text}'\n\n이 할 일을 취소할까요? Tasks.md에 [-] … ❌ 오늘로 남습니다(지워지지 않음). 이유를 한 줄로 남겨 두세요(비워도 됩니다). 되돌리려면 옵시디언에서 고칩니다.",{text:task.text}),
     { title:tx("할 일 취소"), placeholder:tx("예: 범위가 바뀌어 필요 없음"), okLabel:tx("취소로 표시") });
   if (why === null) return false;
-  vaultBusy = true; if (li) li.style.opacity = ".5";
-  const res = await vaultApply([{ type:"cancel", id: task.id, line: task.line, raw: task.raw, note: why }]);
-  vaultBusy = false; if (li) li.style.opacity = "";
-  if (res && res.ok){
-    renderAll();
-    toast(tx("'{text}' 취소로 표시했습니다 — 옵시디언에서 Pull하면 보입니다.",{text:task.text}));
-    return true;
-  }
-  if (!res){ toast(tx("Tasks.md에 반영됐는지 확인하지 못했습니다. 목록을 다시 불러옵니다.")); fetchVaultTasks({silent:true}); }
-  else if (/알 수 없는 작업/.test(res.error||"")) toast(tx("{hint} — 취소를 쓰려면 필요합니다.",{hint:bridgeHint()}));
-  else { renderVaultTasks(); toast(tx("취소하지 못했습니다: {v}",{v:(res.error || tx("알 수 없음"))})); }
-  return false;
+  const cur = vaultFindByKey(vaultTaskKey(task)) || task;
+  if (cur.status !== "todo"){ toast(tx("열린 할 일만 취소할 수 있습니다.")); return false; }
+  /* 누르는 즉시 취소로 보이고, 저장은 뒤에서 한다. 실패하면 되돌리고 알린다 */
+  vaultEnqueue({ type:"cancel", heavy:true, key: vaultTaskKey(cur), note: why,
+    fail: v=>tx("취소하지 못했습니다: {v}",{v:v}),
+    hint: ()=>tx("{hint} — 취소를 쓰려면 필요합니다.",{hint:bridgeHint()}) });
+  toast(tx("'{text}' 취소로 표시했습니다 — 옵시디언에서 Pull하면 보입니다.",{text:task.text}));
+  return true;
 }
 document.getElementById("vaultDoneList").addEventListener("click", e=>{
   const btn = e.target.closest('button[data-act="vtoggle"]');
@@ -2050,6 +2113,7 @@ function startVaultEdit(li){
   const id = li.dataset.vid || null, line = Number(li.dataset.vline);
   const task = vaultTasks.find(x => (id && x.id === id) || (!id && x.line === line));
   if (!task){ fetchVaultTasks(); return; }
+  if (task.pending){ toast(tx("이전 요청을 처리 중입니다.")); return; }
   const pri = task.priority === "high" ? "high" : task.priority === "low" ? "low" : "normal";
   editingVault = { id: task.id || null, line: task.line, raw: task.raw,
     section: task.section || "", subsection: task.subsection || "", pri };
@@ -2244,24 +2308,19 @@ async function addTodo(){
     const op = { type:"add", text, section, due,
       deadline: !!(dlEl && dlEl.checked), priority: vaultPriority(pri) };
     if (sub) op.subsection = sub;
-    busy(true);
-    const res = await vaultApply([op]);
-    busy(false);
-    if (res && res.ok){
-      todoWhereRemember(section, sub);
-      secEl.value = vaultDefSec();
-      document.getElementById("todoSub").value = "";
-      document.getElementById("todoSubNew").value = "";
-      renderTodoSubs();
-      clearForm(); renderAll();
-      toast(tx("Tasks.md '{todoWhere}'에 추가했습니다{opt}",{todoWhere:todoWhere(section, sub),opt:(due===today() ? "." : " · "+shortDate(due))}));
-    } else if (!res){
-      toast(tx("Tasks.md에 반영됐는지 확인하지 못했습니다. 목록을 다시 불러옵니다."));
-      fetchVaultTasks({silent:true});
-    } else {
-      renderAll();
-      toast(tx("Tasks.md 추가 실패: {v}",{v:(res.error || tx("알 수 없음"))}));
-    }
+    /* 누르는 즉시 목록에 보이고 입력창도 비운다. 저장은 뒤에서 하고, 실패하면 임시 항목을 치우고
+       쓴 글을 입력창에 돌려 놓는다 */
+    const pid = ++vaultPid;
+    todoWhereRemember(section, sub);
+    secEl.value = vaultDefSec();
+    document.getElementById("todoSub").value = "";
+    document.getElementById("todoSubNew").value = "";
+    renderTodoSubs();
+    clearForm();
+    vaultEnqueue({ type:"add", heavy:true, op, pid, placeholder: vaultPlaceholder(op, pid),
+      fail: v=>tx("Tasks.md 추가 실패: {v}",{v:v}),
+      hint: null });
+    toast(tx("Tasks.md '{todoWhere}'에 추가했습니다{opt}",{todoWhere:todoWhere(section, sub),opt:(due===today() ? "." : " · "+shortDate(due))}));
     return;
   }
 
@@ -2392,7 +2451,7 @@ function trHeadSubjects(){
 }
 /* 할 일 글자에서 [영향:: …] 같은 인라인 필드를 뺀다 */
 function trTaskText(x){ return String(x.text||"").replace(/\s*\[[^\]]*::[^\]]*\]/g, "").replace(/\s+/g, " ").trim(); }
-function trOpenTasks(){ return vaultTasks.filter(vtActive); }
+function trOpenTasks(){ return vaultTasks.filter(x=>vtActive(x) && !x.pending); }
 function trKey(x){ return x.id ? "i:"+x.id : "l:"+x.line; }
 function trSubjects(){
   const out = [];
@@ -3573,17 +3632,16 @@ function dayStart(b){
 }
 
 async function dayCancel(li){
-  if (dayBusy) return;
   const id = li.dataset.vid || null, line = Number(li.dataset.vline);
   const task = vaultTasks.find(x => (id && x.id === id) || (!id && x.line === line));
   if (!task){ fetchVaultTasks(); return; }
+  if (task.pending || task.status !== "todo"){ toast(tx("이전 요청을 처리 중입니다.")); return; }
   if (!(await confirmDialog(tx("'{trTaskText}'을(를) 빼까요? Tasks.md에 [-] ❌ 오늘 — 밀려서 뺌으로 남습니다.",{trTaskText:trTaskText(task)})))) return;
-  dayBusy = true; li.style.opacity = ".5";
-  const res = await vaultApply([{ type:"cancel", id: task.id, line: task.line, raw: task.raw, note:"밀려서 뺌" }]);
-  dayBusy = false; li.style.opacity = "";
-  if (res && res.ok){ renderCalendar(); renderVaultTasks(); renderTodos(); toast(tx("뺐습니다 — 옵시디언에서 Pull하면 보입니다.")); }
-  else if (res && /알 수 없는 작업/.test(res.error||"")) toast(tx("{hint} — '빼기'를 쓰려면 필요합니다.",{hint:bridgeHint()}));
-  else { renderVaultTasks(); toast(tx("빼지 못했습니다: {v}",{v:((res && res.error) || tx("연결 실패"))})); }
+  const cur = vaultFindByKey(vaultTaskKey(task)) || task;
+  vaultEnqueue({ type:"cancel", heavy:true, key: vaultTaskKey(cur), note:"밀려서 뺌",
+    fail: v=>tx("빼지 못했습니다: {v}",{v:v}),
+    hint: ()=>tx("{hint} — '빼기'를 쓰려면 필요합니다.",{hint:bridgeHint()}) });
+  toast(tx("뺐습니다 — 옵시디언에서 Pull하면 보입니다."));
 }
 
 document.getElementById("dayLine").addEventListener("click", async e=>{

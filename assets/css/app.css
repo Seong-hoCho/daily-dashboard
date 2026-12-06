@@ -124,6 +124,8 @@ ul.list li.vt{align-items:baseline}
 li.vt .dot{width:7px;height:7px;flex:none;margin-top:5px;border-radius:50%;
   background:var(--m-dl)}
 li.vt.is-done .dot,li.vt.is-cancelled .dot{background:var(--ink3)}
+/* 저장 중인 새 할 일 — 응답이 오면 서버 목록이 대신한다 */
+li.vt.is-pending{opacity:.6}
 li.vt .dday{font-family:var(--f-num);font-size:11px;flex:none;
   width:48px;text-align:right;color:var(--ink3)}
 li.vt .dday.near{color:var(--m-dl);font-weight:600}

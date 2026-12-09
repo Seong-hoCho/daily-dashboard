@@ -1278,3 +1278,40 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
   .blk-sheet .blk-in{max-width:none}
   .blk-foot{padding-bottom:calc(0px + env(safe-area-inset-bottom))}
 }
+/* 블록 고치기 — 블록·빈 시간을 눌러 연다. 시각 칸은 키보드로도 누르는 버튼 */
+button.db-time{display:block;background:none;border:0;padding:0;margin:0;text-align:left;align-self:start;min-height:32px}
+.db[data-bkey],.db.k-gap.can-add{cursor:pointer}
+.db-gap-add{margin-left:6px;font-size:11px;color:var(--ink3);border:1px dashed var(--rule);border-radius:var(--r-pill);padding:0 7px}
+@media (hover:hover){
+  .db[data-bkey]:hover .db-name{text-decoration:underline;text-decoration-color:var(--ink3);text-underline-offset:3px}
+  .db.k-gap.can-add:hover .db-gap-add{color:var(--ink2);border-color:var(--ink3)}
+}
+.blk-sheet [hidden]{display:none!important}
+.blk-scope{margin:4px 0 0}
+.blk-scope button{min-height:40px;padding:6px 18px;font-size:13px}
+#blkHead:focus{outline:none}
+.blk-date{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;min-width:44px}
+.blk-date small{font:500 10.5px/1 var(--f-num);opacity:.75;margin-top:2px}
+.blk-shift{display:flex;align-items:center;gap:10px;margin-top:10px}
+.blk-shift .ghost{min-height:44px;flex:0 0 auto;padding:6px 16px;font-variant-numeric:tabular-nums}
+.blk-shift .mini{flex:1;text-align:center;color:var(--ink2)}
+.blk-more{margin-top:12px;border-top:1px solid var(--rule2);padding-top:8px}
+.blk-more summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
+.blk-more summary .mini{color:var(--ink3)}
+.blk-more[open] summary{margin-bottom:4px}
+/* 블록에 안 붙은 할 일 */
+.day-loose{margin:0 0 10px;border:1px dashed var(--warn);border-radius:12px;padding:4px 12px;font-size:12.5px}
+.day-loose[hidden]{display:none}
+.day-loose summary{cursor:pointer;color:var(--ink);font-weight:600;min-height:36px;display:flex;align-items:center}
+.day-loose .db-tasks{margin:2px 0 6px}
+.day-loose .lo-where{font-weight:400;color:var(--ink3);font-size:11px;margin-left:4px}
+.day-foot #dayAdd{padding:3px 10px;font-size:11.5px}
+.day-foot #dayAdd[hidden]{display:none}
+@media (max-width:820px){
+  .day-loose .db-tasks li{min-height:40px}
+  .day-foot #dayAdd{min-height:36px;padding:6px 12px}
+}
+.blk-more summary{list-style:none}
+.blk-more summary::-webkit-details-marker{display:none}
+.blk-more summary::before{content:"▸";font-size:11px;color:var(--ink3);transition:transform .15s}
+.blk-more[open] summary::before{transform:rotate(90deg)}

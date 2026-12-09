@@ -1707,3 +1707,76 @@ Object.assign(I18N_DICT.en, {
   "'{title}'을(를) 완전히 지웠습니다.":
     "Deleted “{title}” for good.",
 });
+/* 블록 고치기 창 · 블록에 안 붙은 할 일 (이관_직접-편집 ①) */
+Object.assign(I18N_DICT.en, {
+  "길이 바꿈 · 원래 {fmtClock}":
+    "Length changed · was {fmtClock}",
+  "{title} 고치기 — {dayClock}–{dayClock2}":
+    "Edit {title} — {dayClock}–{dayClock2}",
+  "{dayClock}–{dayClock2} 빈 시간에 블록 추가":
+    "Add a block in the free time {dayClock}–{dayClock2}",
+  "＋ 블록":
+    "+ Block",
+  "'{title}' 고치기":
+    "Edit “{title}”",
+  "주간-틀.md 표에 더합니다 — 매주 반복됩니다. 이름·요일·시작·끝만 채워도 됩니다.":
+    "Adds a row to weekly-template.md — it repeats every week. Name, days, start and end are enough.",
+  "주간-틀.md 표를 고칩니다 — {days} 모두에 반영됩니다.":
+    "Edits weekly-template.md — applies to all of {days}.",
+  "주간-틀.md 표를 고칩니다 — 매주 반복에 반영됩니다.":
+    "Edits weekly-template.md — applies every week.",
+  "{day} 하루만 바꿉니다 — 주간-틀.md는 그대로입니다.":
+    "Changes {day} only — weekly-template.md stays as it is.",
+  "이번 주만 저장":
+    "Save for this week",
+  "매주 저장":
+    "Save every week",
+  "최소판":
+    "Minimum version",
+  "채운 칸: {list}":
+    "Filled in: {list}",
+  "과목 · 끝나는 조건 · 최소판 (비워도 됩니다)":
+    "Subject · finish when · minimum version (optional)",
+  "날짜를 고르세요.":
+    "Pick a date.",
+  "이름을 입력하세요.":
+    "Enter a name.",
+  "길이 {fmtClock}":
+    "Length {fmtClock}",
+  "'{title}'을(를) {dayWhere}–{dayClock}로 바꿨습니다(이번 주만) — 다시 눌러 '원래대로'로 되돌립니다.":
+    "Changed “{title}” to {dayWhere}–{dayClock} (this week only) — tap it again and use “Reset” to undo.",
+  "'{title}'을(를) 지웠습니다 — 위쪽 '지운 블록'에서 복원할 수 있습니다.":
+    "Deleted “{title}” — restore it from “Deleted blocks” above.",
+  "블록에 안 붙은 할 일 {n}개":
+    "{n} {n:task|tasks} not in any block",
+  "블록 고치기":
+    "Edit block",
+  "바꿀 범위":
+    "What to change",
+  "매주":
+    "Every week",
+  "이번 주만":
+    "This week only",
+  "블록 이름":
+    "Block name",
+  "예: 복습":
+    "e.g. Review",
+  "블록 통째로 옮기기":
+    "Move the whole block",
+  "−15분":
+    "−15 min",
+  "+15분":
+    "+15 min",
+  "더보기":
+    "More",
+  "지우기":
+    "Delete",
+  "원래대로":
+    "Reset",
+  "＋ 블록 추가":
+    "+ Add block",
+  "<b>블록 누르기</b> — 블록의 시각이나 이름을 누르면 고치기 창이 열린다. 요일·시작·끝을 바로 바꾸거나 ±15분으로 통째로 옮긴다. '매주'는 주간-틀.md 표를 고치고, '이번 주만'은 그날만 바꾼다(표는 그대로). 빈 시간을 누르면 그 자리에 블록을 더한다":
+    "<b>Tap a block</b> — tap a block's time or name to open the edit sheet. Change the days, start and end directly, or move the whole block by ±15 minutes. “Every week” edits the weekly-template.md table; “This week only” changes just that day (the table stays). Tap free time to add a block there.",
+  "<b>블록에 안 붙은 할 일</b> — 📅가 그날이거나 지난 열린 할 일 중 그날 어느 블록 과목에도 안 붙은 것. 눌러 펼치면 바로 체크하거나 시작한다":
+    "<b>Tasks not in any block</b> — open tasks dated (📅) that day or earlier that don't match any of that day's block subjects. Tap to expand, then check them off or start one right away."
+});

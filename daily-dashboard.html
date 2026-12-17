@@ -50,6 +50,9 @@
       <button class="ghost sm" id="btnSettings">설정</button>
     </div>
     <div class="dday-strip" id="ddayStrip"></div>
+    <!-- 밤 알림 — 21시부터는 남은 '하루 닫기' 단계, 23시 30분부터 새벽 5시까지는 아직 적지 않은 취침.
+         숫자(늦게 잔 다음 날의 공부 시간)는 이 기기의 수면·공부 기록에서 계산한다 -->
+    <div class="night" id="nightBar" role="status" aria-live="polite" hidden></div>
     <!-- 오늘의 10분 칸 — 6시부터 다음날 2시까지 한 칸이 10분. 기록한 시간이 채워진다 -->
     <section class="ledger" aria-labelledby="ledgerTotalLabel">
       <div class="ledger-head">
@@ -62,9 +65,9 @@
         <span><i></i>기록</span><span><i class="k-live"></i>기록 중</span><span><i class="k-plan"></i>계획한 공부 블록</span><span><i class="k-now"></i>지금</span>
       </div>
       <div class="today-summary" aria-label="오늘 요약">
-        <div class="summary-item"><span class="summary-label">할 일</span><strong id="sumTodos">0</strong></div>
-        <div class="summary-item"><span class="summary-label">오늘 몫</span><strong id="sumShare">—</strong></div>
-        <div class="summary-item"><span class="summary-label">하루 닫기</span><strong id="sumClosing">0/4</strong></div>
+        <button type="button" class="summary-item" data-card="cardTodo"><span class="summary-label">할 일</span><strong id="sumTodos">0</strong></button>
+        <button type="button" class="summary-item" data-card="cardDay"><span class="summary-label">오늘 몫</span><strong id="sumShare">—</strong></button>
+        <button type="button" class="summary-item" data-card="cardClosing"><span class="summary-label">하루 닫기</span><strong id="sumClosing">0/4</strong></button>
       </div>
     </section>
   </header>

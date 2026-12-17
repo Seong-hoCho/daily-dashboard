@@ -582,6 +582,19 @@ header.top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end
 .summary-item{display:flex;align-items:baseline;gap:7px}
 .summary-label{font-size:12px;color:var(--ink2)}
 .summary-item strong{font:700 17px/1.2 var(--f-display);color:var(--ink)}
+/* 요약 칸은 누르면 그 카드로 간다 */
+button.summary-item{background:none;border:0;padding:4px 0;margin:-4px 0;min-height:0;font:inherit;color:inherit;cursor:pointer;border-radius:6px;text-align:left}
+button.summary-item:hover .summary-label{color:var(--accent)}
+button.summary-item:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+/* 밤 알림 — 머리말의 한 줄. 모든 탭에서 보인다 */
+.night{grid-column:1 / -1;display:flex;align-items:center;gap:10px;padding:10px 8px 10px 14px;border-radius:14px;
+  background:color-mix(in srgb,var(--accent) 10%,var(--card));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--rule))}
+.night[hidden]{display:none}
+.night-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.night-t b{font-size:14px;font-weight:600;color:var(--ink)}
+.night-t span{font-size:12px;line-height:1.45;color:var(--ink2)}
+.night .btn.sm{flex:none;white-space:nowrap}
+.night-x{flex:none;width:32px;height:32px;font-size:18px;color:var(--ink3)}
 
 /* ── 카드 ── */
 .grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:20px}
@@ -1124,6 +1137,8 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
   #todoMeta>label.chk input{width:22px;height:22px}
   #todoPri{grid-column:span 5;order:7}
   #todoTime{grid-column:span 7;order:8}
+  /* 입력을 시작하기 전에는 섹션·주제·날짜 줄을 접는다(app.js todoComposeOpen) */
+  #cardTodo:not(.composing) #todoMeta{display:none}
 
   /* ── 시간 기록: 과목·할 일은 한 줄(기록 중에도 고칠 수 있다), 최근 칩, 큰 시작 버튼 ── */
   #cardTime .tr-fields{flex-direction:row;flex-wrap:nowrap;gap:8px}

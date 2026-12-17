@@ -946,8 +946,24 @@ Object.assign(I18N_DICT.en, {
     "almost as planned",
   "늦음":
     "late",
-  "이름":
+  "일찍":
     "early",
+  "하루 닫기 {done}/{all}":
+    "Close the day {done}/{all}",
+  "남은 것 · {steps}":
+    "Left · {steps}",
+  "{line}이 지났어요 · 지금 자는 게 내일에 가장 좋아요":
+    "It's past {line} · going to bed now is the best thing for tomorrow",
+  "{line}까지 {left} 남음":
+    "{left} left until {line}",
+  "잘 준비를 할 시간이에요":
+    "Time to get ready for bed",
+  "{line} 넘어 잔 다음 날은 평균 {late}, 그 전에 잔 날은 {ok} 공부했어요 (최근 {n}밤)":
+    "After going to bed past {line} you studied {late} on average the next day, otherwise {ok} (last {n} nights)",
+  "지금 자면 {h}시간 자고 {wake}에 일어나요":
+    "Go to bed now and you'll get {h} hours and wake at {wake}",
+  "오늘 밤은 닫기":
+    "Hide for tonight",
   "· {opt} ({n}일 비교)":
     "· {opt} (compared over {n} days)",
   "· 기록 없는 날 {noRec}":

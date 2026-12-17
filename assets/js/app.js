@@ -696,7 +696,7 @@ document.getElementById("ledgerGo").addEventListener("click", ()=>{
   card.scrollIntoView({ behavior:"smooth", block:"center" });
   if (!trRun) setTimeout(()=>{ const b = document.getElementById("trStartBtn"); if (b) b.focus(); }, 420);
 });
-setInterval(()=>{ if (document.visibilityState === "visible") { try{ renderLedger(); updateDashboardSummary(); }catch(e){} } }, 60000);
+setInterval(()=>{ if (document.visibilityState === "visible") { try{ renderLedger(); updateDashboardSummary(); renderNight(); }catch(e){} } }, 60000);
 
 /* ══════════════════════════════════════════════════════
    달력
@@ -875,6 +875,7 @@ function renderSleep(){
     return "<div class=\""+"sleep-row"+(d===t?" now":"")+(sleepOpen.has(d)?" open":"")+"\" data-d=\""+d+"\"><span class=\"d\">"+shortDate(d)+" "+dow+"</span><button type=\"button\" class=\"sl-view\" aria-label=\""+tx("{shortDate} {sleep} — 수면 기록 고치기",{shortDate:shortDate(d),sleep:esc(sleepViewText(d))})+"\">"+sleepViewText(d)+"</button>"+timeSelectHtml("bed", rec.bed)+timeSelectHtml("wake", rec.wake)+"<span class=\""+"dur "+cls+"\">"+(m?fmtClock(m):"—")+"</span></div>";
   }).join("");
   renderSleepSummary();
+  renderNight();   /* 취침을 적으면 밤 알림이 사라진다 */
 }
 document.getElementById("sleepList").addEventListener("change", e=>{
   const sel = e.target.closest("select[data-p]"); if(!sel) return;
@@ -2128,6 +2129,7 @@ function startVaultEdit(li){
   document.getElementById("todoDeadline").checked = (task.tags || []).indexOf("#deadline") > -1;
   const tEl = document.getElementById("todoTime");
   tEl.value = ""; tEl.disabled = true;            /* 시간은 캘린더 일정의 것 */
+  todoComposeOpen();
   document.getElementById("todoAdd").textContent = tx("저장");
   document.getElementById("todoCancelEdit").style.display = "";
   document.getElementById("todoCancelTask").style.display = "";
@@ -2366,6 +2368,29 @@ document.getElementById("todoText").addEventListener("keydown", e=>{
   if (e.key==="Enter") addTodo();
   else if (e.key==="Escape" && editingVault) resetTodoForm();
 });
+/* 폰에서 할 일 입력 줄이기 — 입력 칸을 누르기 전에는 입력 줄과 '자주 쓰는 위치' 칩만 보이고,
+   섹션·주제·날짜 줄(#todoMeta)은 입력을 시작하면 펼친다. 글이 비었고 고치는 중이 아닐 때
+   포커스가 입력 영역 밖으로 나가면 다시 접는다. 데스크톱에서는 CSS가 늘 보인다 */
+const todoCard = document.getElementById("cardTodo");
+const TODO_COMPOSER = ["todoMain","todoWhere","todoMeta"].map(id=>document.getElementById(id));
+function todoComposeOpen(){ todoCard.classList.add("composing"); }
+function todoComposeMaybeClose(){
+  setTimeout(()=>{
+    const a = document.activeElement;
+    if (TODO_COMPOSER.some(el=>el && el.contains(a))) return;
+    if (document.getElementById("todoText").value.trim() || editingVault) return;
+    todoCard.classList.remove("composing");
+  }, 150);
+}
+document.getElementById("todoText").addEventListener("focus", todoComposeOpen);
+document.getElementById("todoText").addEventListener("input", todoComposeOpen);
+document.getElementById("todoWhere").addEventListener("click", e=>{
+  if (!e.target.closest(".wchip")) return;
+  todoComposeOpen();
+  /* 칩은 다시 그려져 포커스를 잃는다 — 위치를 고른 다음은 글을 적을 차례라 입력 칸으로 보낸다 */
+  document.getElementById("todoText").focus({ preventScroll:true });
+});
+TODO_COMPOSER.forEach(el=>{ if (el) el.addEventListener("focusout", todoComposeMaybeClose); });
 document.getElementById("todoTomorrow").addEventListener("click", ()=>{
   document.getElementById("todoDue").value = addDays(today(),1);
   document.getElementById("todoText").focus();
@@ -4643,16 +4668,98 @@ function renderClosing(){
       '<button class="cgo" data-go="'+x.go+'"'+(x.focus?' data-focus="'+x.focus+'"':'')+'>'+
         (x.ok?tx("확인"):tx("하러 가기"))+'</button>'+
     '</div>').join("");
+  renderNight();   /* 단계가 바뀌면 밤 알림도 함께 */
 }
-document.getElementById("closeGrid").addEventListener("click", e=>{
-  const btn = e.target.closest("button[data-go]"); if(!btn) return;
-  const card = document.getElementById(btn.dataset.go); if(!card) return;
+/* 카드로 이동 — 폰에서는 그 카드의 탭을 먼저 열고, 잠깐 테두리를 밝힌 뒤 칸에 커서를 둔다 */
+function goCard(id, focusId){
+  const card = document.getElementById(id); if (!card || card.hidden) return false;
   revealCard(card);
   card.scrollIntoView({ behavior:"smooth", block:"center" });
   card.classList.add("flash");
   setTimeout(()=>card.classList.remove("flash"), 1400);
-  const f = btn.dataset.focus;
-  if (f) setTimeout(()=>{ const el=document.getElementById(f); if(el) el.focus(); }, 420);
+  if (focusId) setTimeout(()=>{ const el=document.getElementById(focusId); if(el) el.focus(); }, 420);
+  return true;
+}
+document.getElementById("closeGrid").addEventListener("click", e=>{
+  const btn = e.target.closest("button[data-go]"); if(!btn) return;
+  goCard(btn.dataset.go, btn.dataset.focus);
+});
+/* 머리말의 '할 일 · 오늘 몫 · 하루 닫기' 칸을 누르면 그 카드로 간다 */
+document.querySelector(".today-summary").addEventListener("click", e=>{
+  const b = e.target.closest("button[data-card]"); if (b) goCard(b.dataset.card);
+});
+
+/* ══ 밤 알림 ════════════════════════════════════════════
+   21:00~23:29 — 하루 닫기가 남았으면 남은 단계와 '하러 가기'.
+   23:30~04:59 — 오늘 밤 취침을 아직 안 적었으면 '지금 취침'. 늦게 잔 다음 날 공부가 얼마나 줄었는지를
+   이 기기의 기록(수면·공부)으로 계산해 함께 보인다. 숫자는 코드에 두지 않는다.
+   늦은 취침의 기준은 습관 설정의 '목표 취침'이 있으면 그것, 없으면 02:30. 닫으면(×) 그날 밤은 다시 안 뜬다 */
+const NIGHT_LINE = "02:30", NIGHT_X_KEY = "dd-night-x";
+function nightLine(){ const bt = hbCfg().bedTarget; return /^\d\d:\d\d$/.test(bt||"") ? bt : NIGHT_LINE; }
+/* 기상한 날 D의 취침이 기준보다 늦었나. 기준이 저녁 시각(12:00 이후)이면 D-1 밤, 새벽이면 D 새벽과 비교 */
+function nightLineAt(D){ const l = nightLine(); return new Date((l >= "12:00" ? addDays(D,-1) : D)+"T"+l+":00"); }
+/* 최근 60일 — 늦게 잔 다음 날과 아닌 날의 평균 공부(분). 기상일 D의 공부 = D 날짜의 기록 합 */
+function nightStats(){
+  const t = today(), late = [], ok = [];
+  for (let i = 1; i <= 60; i++){
+    const D = addDays(t, -i), st = bedStartFor(D); if (!st) continue;
+    const m = S.sessions.filter(x=>x.date === D).reduce((a,x)=>a + (x.minutes||0), 0);
+    (st > nightLineAt(D) ? late : ok).push(m);
+  }
+  const avg = a=>a.reduce((x,y)=>x+y,0) / a.length;
+  if (late.length < 2 || ok.length < 3) return null;   /* 비교할 만큼 쌓이지 않았으면 숫자를 보이지 않는다 */
+  return { late: avg(late), ok: avg(ok), n: late.length + ok.length };
+}
+/* 오늘 밤 취침을 이미 적었나 — 자정 전이면 오늘 칸의 저녁 시각, 자정 뒤면 오늘 칸의 새벽 시각이나 어제 칸의 저녁 시각 */
+function nightBedLogged(now){
+  const t = today(), cur = (S.sleep[t]||{}).bed, prev = (S.sleep[addDays(t,-1)]||{}).bed;
+  if (now.getHours() >= 12) return !!cur && cur >= "12:00";
+  return (!!cur && cur < "12:00") || (!!prev && prev >= "12:00");
+}
+function nightMode(now){
+  const m = now.getHours()*60 + now.getMinutes();
+  if (m >= 23*60 + 30 || m < 5*60) return nightBedLogged(now) ? null : "bed";
+  if (m >= 21*60){ const st = closingSteps(); return st.every(x=>x.ok) ? null : "close"; }
+  return null;
+}
+/* 닫은 밤 — 새벽은 전날 밤에 속한다(23:50에 닫으면 01:00에도 안 뜬다) */
+function nightKey(now, mode){ const d = now.getHours() < 12 ? addDays(today(),-1) : today(); return d+":"+mode; }
+function renderNight(){
+  const el = document.getElementById("nightBar"); if (!el) return;
+  const now = new Date(), mode = nightMode(now);
+  let x = ""; try{ x = localStorage.getItem(NIGHT_X_KEY) || ""; }catch(e){}
+  if (!mode || x === nightKey(now, mode)){ el.hidden = true; el.innerHTML = ""; delete el.dataset.mode; return; }
+  let head, sub, act;
+  if (mode === "close"){
+    const st = closingSteps(), left = st.filter(s=>!s.ok);
+    head = tx("하루 닫기 {done}/{all}",{done:st.length - left.length, all:st.length});
+    sub = tx("남은 것 · {steps}",{steps:left.map(s=>s.t).join(" · ")});
+    act = '<button type="button" class="btn sm" data-night="go" data-go="'+left[0].go+'" data-focus="'+(left[0].focus||"")+'">'+tx("하러 가기")+'</button>';
+  } else {
+    const line = nightLine(), lineAt = new Date((line >= "12:00" && now.getHours() < 12 ? addDays(today(),-1) : today())+"T"+line+":00");
+    const past = now > lineAt, left = Math.round((lineAt - now) / 60000);
+    head = past ? tx("{line}이 지났어요 · 지금 자는 게 내일에 가장 좋아요",{line:line})
+         : left <= 180 ? tx("{line}까지 {left} 남음",{line:line, left:fmtHM(left)}) : tx("잘 준비를 할 시간이에요");
+    const ns = nightStats();
+    if (ns && ns.ok > ns.late) sub = tx("{line} 넘어 잔 다음 날은 평균 {late}, 그 전에 잔 날은 {ok} 공부했어요 (최근 {n}밤)",{line:line, late:fmtHM(Math.round(ns.late)), ok:fmtHM(Math.round(ns.ok)), n:ns.n});
+    else {
+      const wake = new Date(now.getTime() + (S.settings.sleepGoal||7)*3600000);
+      sub = tx("지금 자면 {h}시간 자고 {wake}에 일어나요",{h:(S.settings.sleepGoal||7), wake:hm(wake)});
+    }
+    act = '<button type="button" class="btn sm" data-night="bed">'+tx("지금 취침")+'</button>';
+  }
+  el.dataset.mode = mode;
+  el.innerHTML = '<div class="night-t"><b>'+esc(head)+'</b><span>'+esc(sub)+'</span></div>'+act+
+    '<button type="button" class="icon-btn night-x" data-night="x" aria-label="'+tx("오늘 밤은 닫기")+'">×</button>';
+  el.hidden = false;
+}
+document.getElementById("nightBar").addEventListener("click", e=>{
+  const b = e.target.closest("button[data-night]"); if (!b) return;
+  const k = b.dataset.night, el = document.getElementById("nightBar");
+  if (k === "go") goCard(b.dataset.go, b.dataset.focus || null);
+  else if (k === "bed") document.getElementById("bedNow").click();
+  else if (k === "x"){ try{ localStorage.setItem(NIGHT_X_KEY, nightKey(new Date(), el.dataset.mode)); }catch(e){} }
+  renderNight();
 });
 
 /* ══ 주간 리뷰 ══════════════════════════════════════════ */
@@ -4741,7 +4848,7 @@ function renderPlanVs(){
   let sub = planFirsts.length ? tx("계획 첫 블록 평균 {dayClock}",{dayClock:dayClock(Math.round(avg(planFirsts)))}) : "";
   if (diffs.length){
     const dv = Math.round(avg(diffs));
-    sub += " "+tx("· {opt} ({n}일 비교)",{opt:(Math.abs(dv) < 10 ? tx("거의 계획대로") : fmtClock(Math.abs(dv)) + (dv > 0 ? " "+tx("늦음") : " "+tx("이름"))),n:diffs.length});
+    sub += " "+tx("· {opt} ({n}일 비교)",{opt:(Math.abs(dv) < 10 ? tx("거의 계획대로") : fmtClock(Math.abs(dv)) + (dv > 0 ? " "+tx("늦음") : " "+tx("일찍"))),n:diffs.length});
     fEl.classList.toggle("pv-late", dv >= 60);
   } else fEl.classList.remove("pv-late");
   if (noRec) sub += " "+tx("· 기록 없는 날 {noRec}",{noRec:noRec});
@@ -5477,7 +5584,7 @@ function updateDashboardSummary(){
   Object.entries(badges).forEach(([id,n])=>{const el=document.getElementById(id);if(!el)return;el.textContent=String(n);el.dataset.empty=n?"false":"true";});
   /* 돌아보기는 숫자 없이 점 하나 — 저녁 6시 이후 하루 닫기가 남았을 때만 */
   const look=document.getElementById("navLook");
-  if(look){const due=closeDoneN<5 && new Date().getHours()>=18;look.textContent="";look.classList.add("is-dot");look.dataset.empty=due?"false":"true";}
+  if(look){const due=closeDoneN<closeSteps.length && new Date().getHours()>=18;look.textContent="";look.classList.add("is-dot");look.dataset.empty=due?"false":"true";}
 }
 
 /* ══ 전체 렌더 ══════════════════════════════════════════ */

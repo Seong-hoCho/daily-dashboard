@@ -1330,3 +1330,65 @@ button.db-time{display:block;background:none;border:0;padding:0;margin:0;text-al
 .blk-more summary::-webkit-details-marker{display:none}
 .blk-more summary::before{content:"▸";font-size:11px;color:var(--ink3);transition:transform .15s}
 .blk-more[open] summary::before{transform:rotate(90deg)}
+
+/* ── 오늘 계획 블록 — '기말 주 시간표' 스타일 (2026-12-15) ─────────────
+   왼쪽 체크 칸(했음) · 시각 한 줄 · 과목 색 태그 + 이름 · 회색 '끝:' 줄.
+   수업은 옅은 바탕 + 굵은 왼쪽 선, 지금 블록은 파란 테두리. 버튼 줄은 지금 블록과 ⋯로 펼친 블록에만 */
+:root{
+  --sj1:#5B2FC9; --sj1b:#EFE9FF; --sj2:#0B5FB0; --sj2b:#E4F0FC; --sj3:#8A5300; --sj3b:#FDF0D8;
+  --sj4:#A3135F; --sj4b:#FCE8F2; --sj5:#0A6D6D; --sj5b:#E0F5F4; --sjx:#525D76; --sjxb:#EEF1F6; --zone:#EEF2FF;
+}
+[data-theme="dark"]{
+  --sj1:#B9A2FF; --sj1b:#251A4A; --sj2:#8CC4FF; --sj2b:#10294A; --sj3:#FFC766; --sj3b:#3A2706;
+  --sj4:#FF9CC9; --sj4b:#3F0F28; --sj5:#7FE0DC; --sj5b:#08302F; --sjx:#A7B0C6; --sjxb:#202739; --zone:#141A30;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --sj1:#B9A2FF; --sj1b:#251A4A; --sj2:#8CC4FF; --sj2b:#10294A; --sj3:#FFC766; --sj3b:#3A2706;
+    --sj4:#FF9CC9; --sj4b:#3F0F28; --sj5:#7FE0DC; --sj5b:#08302F; --sjx:#A7B0C6; --sjxb:#202739; --zone:#141A30;
+  }
+}
+.day-line .db{grid-template-columns:44px minmax(0,1fr);gap:2px 10px;padding:10px 6px;border-bottom:1px solid var(--rule);border-radius:0;background:none}
+.day-line .db>.db-ck{grid-row:1 / span 2;grid-column:1}
+.day-line .db>.db-time,.day-line .db>.db-main{grid-column:2}
+.db-ck{width:40px;height:40px;border:1.5px solid var(--rule);border-radius:6px;background:transparent;color:var(--accent);font:600 20px/1 var(--f-text);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.db-ck:hover{border-color:var(--accent)}
+.db-ck.on{border-color:var(--accent)}
+.db-ck.auto{cursor:default;color:var(--ok);border-color:var(--ok)}
+.db-ck.none{border:0;cursor:default}
+.day-line .db-time{font:500 14px/1.4 var(--f-num);color:var(--ink2);min-height:0}
+.day-line .db-time small{display:inline;font-size:inherit;color:inherit}
+.day-line .db-main{border-left:0;padding-left:0}
+.day-line .db-title{font-size:14.5px;font-weight:500;line-height:1.5;gap:4px 6px;align-items:center}
+.db-subj{font-size:11.5px;font-weight:500;line-height:1.45;padding:1px 7px;border-radius:4px;white-space:nowrap}
+.db-subj.s1{background:var(--sj1b);color:var(--sj1)} .db-subj.s2{background:var(--sj2b);color:var(--sj2)}
+.db-subj.s3{background:var(--sj3b);color:var(--sj3)} .db-subj.s4{background:var(--sj4b);color:var(--sj4)}
+.db-subj.s5{background:var(--sj5b);color:var(--sj5)} .db-subj.sx,.db-subj.sx-cal{background:var(--sjxb);color:var(--sjx)}
+.db-subj.sx-ink{background:var(--ink);color:var(--card)}
+.day-line .db-done{font-size:12.5px;color:var(--ink3);margin-top:1px}
+.day-line .db.k-class,.day-line .db.k-cal{background:var(--zone)}
+.day-line .db.k-class{box-shadow:inset 4px 0 0 var(--ink)}
+.day-line .db.is-now{background:none;outline:2px solid var(--accent);outline-offset:-2px;border-radius:4px}
+.day-line .db.k-class.is-now{background:var(--zone)}
+.day-line .db.is-done .db-title>.db-name{text-decoration:line-through;color:var(--ink3)}
+.day-line .db.is-past .db-time{color:var(--ink3)}
+.day-line .db.is-picked{outline:2px solid var(--ink);outline-offset:-2px;border-radius:4px}
+.day-line .db{position:relative}
+.day-line .db:has(.db-more-i) .db-title{padding-right:34px}
+.db-more-i{position:absolute;top:6px;right:2px;background:none;border:0;color:var(--ink3);font-size:18px;line-height:1;letter-spacing:1px;padding:4px 6px;min-width:36px;min-height:32px;border-radius:6px;cursor:pointer}
+.db-more-i:hover{color:var(--ink);background:var(--paper)}
+.day-line .db-tasks li{font-size:12.5px}
+/* 빈 시간 — 얇은 한 줄 */
+.day-line .db.k-gap{grid-template-columns:44px auto minmax(0,1fr);align-items:center;padding:3px 6px}
+.day-line .db.k-gap>.db-ck{grid-row:auto;height:auto}
+.day-line .db.k-gap>.db-time{grid-column:2;font-size:11.5px;color:var(--ink3);min-height:28px;display:flex;align-items:center}
+.day-line .db.k-gap>.db-main{grid-column:3;border-left:0}
+.day-line .db.k-gap .db-gap{font-size:11.5px}
+@media (max-width:820px){
+  .day-line .db{grid-template-columns:44px minmax(0,1fr);gap:2px 10px;padding:10px 4px}
+  .day-line .db.k-gap{grid-template-columns:44px auto minmax(0,1fr);padding:3px 4px}
+  .db-more-i{min-height:40px;min-width:40px}
+}
+/* 메모(날짜별 블록, v21) · 날짜별 계획 표시 */
+.day-line .db-memo{font-size:12.5px;color:var(--accent);margin-top:1px;overflow-wrap:anywhere}
+.day-allday .day-dated{color:var(--accent);border-color:var(--accent);background:var(--accent-soft);font-weight:600}

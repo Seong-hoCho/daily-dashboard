@@ -3127,7 +3127,8 @@ function setRoutineData(res){
   routineErr = null;
   routineData = { schema: res.schema, blocks: res.blocks, config: res.config || null,
     warnings: Array.isArray(res.warnings) ? res.warnings : [], modifiedTime: res.modifiedTime || null,
-    removed: Array.isArray(res.removed) ? res.removed : [], v20: Array.isArray(res.removed), writable: res.writable !== false };
+    removed: Array.isArray(res.removed) ? res.removed : [], v20: Array.isArray(res.removed), writable: res.writable !== false,
+    dated: Array.isArray(res.dated) ? res.dated : [], v21: Array.isArray(res.dated) };
   routineAt = new Date();
   try{ localStorage.setItem(DAY_CACHE, JSON.stringify(routineData)); }catch(e){}
 }
@@ -3150,13 +3151,23 @@ function dayDow(d){ return new Date(d+"T00:00:00").getDay(); }
 function dayBlockKey(b){ return b.key || (b.start + "|" + b.title); }
 function dayBlocksOn(d){
   if (!routineData) return [];
+  if (dayIsDated(d)) return dayDatedOn(d);
   const w = dayDow(d);
   return routineData.blocks.filter(b=>b.days.indexOf(w) > -1);
+}
+/* 날짜별 블록(주간-틀.md '## 날짜별 블록', 브리지 v21) — 그 날짜에 행이 하나라도 있으면 그 날은 매주 표 대신 그 행들만 쓴다.
+   Claude가 시험 주 같은 날짜별 계획을 적고, '이 날만' 수정·메모도 여기에 쓴다 */
+function dayIsDated(d){ return !!(routineData && Array.isArray(routineData.dated) && routineData.dated.some(x=>x.date === d)); }
+function dayDatedOn(d){
+  const w = dayDow(d);
+  return routineData.dated.filter(x=>x.date === d).map(x=>Object.assign({}, x, { days:[w], dated:true }));
 }
 function dayPlanOf(d){ return (S.dayPlan||{})[d] || {}; }
 /* 그 날 실제로 놓일 블록 — S.dayPlan[날짜][키].at(분)이 있으면 그 시각으로 옮긴다(길이 유지) */
 function dayEffBlocks(d){
   const pl = dayPlanOf(d);
+  /* 날짜별 행은 이미 그날의 실제 시각이다 — 옮김(at·dur)·옮겨 옴을 얹지 않는다 */
+  if (dayIsDated(d)) return dayBlocksOn(d).map(b=>Object.assign({}, b, { key: b.start + "|" + b.title, origStart: b.start, origEnd: b.end })).sort((a,b)=>a.start - b.start);
   return dayBlocksOn(d).map(b=>{
     const key = b.start + "|" + b.title, v = pl[key];
     const o = Object.assign({}, b, { key, origStart: b.start, origEnd: b.end });
@@ -3179,7 +3190,9 @@ function dayMovedInBlocks(d){
     Object.keys(m).forEach(key=>{
       const v = m[key];
       if (!v || v.k !== "move" || v.to !== d || typeof v.toAt !== "number") return;
-      const src = dayBlocksOn(from).find(b=>b.start + "|" + b.title === key);
+      /* 옮김 기록의 키는 매주 표 기준이다 — 원래 날이 나중에 날짜별 계획이 됐어도 매주 표에서 찾는다 */
+      const w = dayDow(from);
+      const src = (routineData ? routineData.blocks : []).filter(b=>b.days.indexOf(w) > -1).find(b=>b.start + "|" + b.title === key);
       if (!src) return;
       const len = typeof v.dur === "number" ? v.dur : src.end - src.start;
       out.push(Object.assign({}, src, { key: "in:" + from + "|" + key, origStart: src.start, origEnd: src.end, movedFrom: from, srcKey: key,
@@ -3298,7 +3311,7 @@ function dayStatus(b, d, ctx, alloc){
    버퍼 블록은 밀린 블록을 받는 자리라 빈 시간 계산에서 차지한 것으로 보지 않는다(버퍼에도 '여기로'가 붙는다).
    블록은 '블록 수정' 모드에서만 옮긴다 — 평소 화면에서 잘못 눌러 움직이지 않게. 고른 블록(dayPick)은 요일을 바꿔도 남는다 */
 const DAY_FROM = 8*60, DAY_TO = 24*60, DAY_GAP_MIN = 15;
-let dayEditOn = false, dayPick = null;   /* dayPick = { date, key } */
+let dayEditOn = false, dayPick = null, dayOpenKey = null;   /* dayPick = { date, key } · dayOpenKey = 버튼을 펼친 블록(날짜|키) */
 function dayLive(d, b){ const v = dayPlanOf(d)[b.key]; return !(v && /skip|move/.test(v.k||"")); }
 function dayBusyOf(d, exKey){
   const busy = dayEffBlocks(d).filter(x=>x.key !== exKey && x.kind !== "buffer" && dayLive(d, x)).map(x=>[x.start, x.end]);
@@ -3405,6 +3418,7 @@ function dayBlockHtml(b, d, ctx){
 
   let body = "";
   if (b.done) body += "<div class=\"db-done\">"+tx("끝: {done}",{done:esc(b.done)})+"</div>";
+  if (b.memo) body += "<div class=\"db-memo\">"+tx("메모: {memo}",{memo:esc(b.memo)})+"</div>";
   if (b.kind === "buffer"){
     const moved = dayMovedInto(d);
     body += moved.length
@@ -3420,9 +3434,12 @@ function dayBlockHtml(b, d, ctx){
   }
 
   /* 버튼 — 수업에는 없다. 지난 날에는 되돌리기만. 오늘은 끝 시각이 지나도 시작을 둔다(몫은 오늘 안에 언제든).
-     블록 수정 모드에서는 옮기는 버튼만 보인다 */
+     블록 수정 모드에서는 옮기는 버튼만 보인다.
+     평소에는 '했음'을 왼쪽 체크 칸으로 옮기고, 버튼 줄은 지금 블록에만 '시작 · ⋯'으로 보인다.
+     다른 블록은 이름 줄 끝의 ⋯를 누르면 펼친다(.is-open) — 기말 주 시간표처럼 조용한 목록 */
   const acts = [];
   const finished = st === "done" || st === "auto";
+  let ck = "";
   if (dayEditOn){
     const picked = dayPick && dayPick.date === d && dayPick.key === b.key;
     const pb = dayPickBlock();
@@ -3437,11 +3454,14 @@ function dayBlockHtml(b, d, ctx){
     if (blkCanWrite() && blkTplOf(b))
       acts.push("<button class=\"ghost sm\" data-act=\"dtpl\" title=\""+tx("주간-틀.md의 이 블록을 고칩니다 — 매주 반복에 반영")+"\">"+tx("반복 수정")+"</button>");
   } else if (b.kind !== "class"){
-    if (plan){
+    /* 체크 칸 — 했음(직접)은 눌러 되돌리고, 기록으로 채운 것은 표시만. 앞날 블록은 누를 수 없다 */
+    if (st === "done") ck = "<button type=\"button\" class=\"db-ck on\" data-act=\"dundo\" role=\"checkbox\" aria-checked=\"true\" aria-label=\""+esc(tx("{title} 했음 — 눌러 되돌리기",{title:b.title}))+"\">✓</button>";
+    else if (st === "auto") ck = "<span class=\"db-ck on auto\" role=\"img\" aria-label=\""+esc(tx("기록으로 채움"))+"\" title=\""+esc(tx("기록으로 채움"))+"\">✓</span>";
+    else if ((!plan || plan.k === "min") && d <= ctx.t) ck = "<button type=\"button\" class=\"db-ck\" data-act=\"ddone\" role=\"checkbox\" aria-checked=\"false\" aria-label=\""+esc(tx("{title} 했음으로 표시",{title:b.title}))+"\"></button>";
+    if (plan && plan.k !== "done"){
       acts.push("<button class=\"ghost sm\" data-act=\"dundo\">"+tx("되돌리기")+"</button>");
-    } else if (b.kind !== "buffer" || !past){
+    } else if (!plan && (b.kind !== "buffer" || !past)){
       if (isToday && !finished) acts.push("<button class=\"btn sm\" data-act=\"dstart\">"+tx("시작")+"</button>");
-      if (!finished && d <= ctx.t && (isToday ? ctx.now >= b.start || past : true)) acts.push("<button class=\"ghost sm\" data-act=\"ddone\" title=\""+tx("타이머 없이 끝낸 블록을 했다고 표시한다")+"\">"+tx("했음")+"</button>");
       if (b.kind !== "buffer" && !finished){
         if (b.min) acts.push("<button class=\"ghost sm\" data-act=\"dmin\" title=\""+tx("오늘은 {min}분만 한다",{min:b.min})+"\">"+tx("감축 {min}분",{min:b.min})+"</button>");
         if (ctx.buffer && b.kind === "study" && !b.movedFrom){
@@ -3454,10 +3474,33 @@ function dayBlockHtml(b, d, ctx){
       }
     }
   }
-  return '<li class="'+cls.join(" ")+'" data-bkey="'+esc(b.key)+'">'+
-    '<button type="button" class="db-time" data-act="dsheet" aria-label="'+esc(tx("{title} 고치기 — {dayClock}–{dayClock2}",{title:b.title,dayClock:dayClock(b.start),dayClock2:dayClock(b.end)}))+'">'+dayClock(b.start)+'<small>'+dayClock(b.end)+'</small></button>'+
-    '<div class="db-main"><div class="db-title"><span class="db-name">'+esc(b.title)+'</span><span class="db-kind">'+DAY_KIND[b.kind]+'</span>'+tags.join("")+'</div>'+
-    body+(acts.length ? '<div class="db-acts">'+acts.join("")+'</div>' : '')+'</div></li>';
+  if (!ck) ck = "<span class=\"db-ck none\" aria-hidden=\"true\"></span>";
+  /* 평소 화면: 되돌리기(바뀐 블록)는 늘 보이고, 나머지는 지금 블록이면 시작 + ⋯, 아니면 ⋯만 */
+  const quiet = !dayEditOn && !(plan && plan.k !== "done") && acts.length > 0;
+  const open = quiet && dayOpenKey === d + "|" + b.key;
+  if (open) cls.push("is-open");
+  let actHtml = "";
+  if (acts.length){
+    if (!quiet) actHtml = '<div class="db-acts">'+acts.join("")+'</div>';
+    else if (open) actHtml = '<div class="db-acts">'+acts.join("")+"<button class=\"ghost sm\" data-act=\"dless\" aria-expanded=\"true\">"+tx("접기")+"</button></div>";
+    else if (now && isToday && !finished && acts[0].indexOf('data-act="dstart"') > -1)
+      actHtml = '<div class="db-acts">'+acts[0]+"<button class=\"ghost sm db-more-btn\" data-act=\"dmore\" aria-expanded=\"false\" aria-label=\""+esc(tx("{title} 버튼 더 보기",{title:b.title}))+"\">⋯</button></div>";
+  }
+  const moreInline = quiet && !open && !actHtml
+    ? "<button type=\"button\" class=\"db-more-i\" data-act=\"dmore\" aria-expanded=\"false\" aria-label=\""+esc(tx("{title} 버튼 더 보기",{title:b.title}))+"\">⋯</button>" : "";
+  const subj = daySubjects(b)[0] || "";
+  const chip = "<span class=\"db-subj "+(b.kind === "class" ? "sx-ink" : subj ? "s"+daySubjColor(subj) : "sx")+"\">"+esc(subj || DAY_KIND[b.kind])+"</span>";
+  return '<li class="'+cls.join(" ")+'" data-bkey="'+esc(b.key)+'">'+ck+
+    '<button type="button" class="db-time" data-act="dsheet" aria-label="'+esc(tx("{title} 고치기 — {dayClock}–{dayClock2}",{title:b.title,dayClock:dayClock(b.start),dayClock2:dayClock(b.end)}))+'">'+dayClock(b.start)+'<small>–'+dayClock(b.end)+'</small></button>'+
+    '<div class="db-main"><div class="db-title">'+chip+'<span class="db-name">'+esc(b.title)+'</span>'+tags.join("")+moreInline+'</div>'+
+    body+actHtml+'</div></li>';
+}
+/* 과목 색 — 주간 틀에 처음 나온 순서대로 5가지 색을 돌려 쓴다(한 주 안에서 같은 과목은 같은 색) */
+function daySubjColor(name){
+  const k = String(name).toLowerCase(), seen = [];
+  (routineData ? routineData.blocks : []).forEach(x=>{ const s = (daySubjects(x)[0]||"").toLowerCase(); if (s && seen.indexOf(s) < 0) seen.push(s); });
+  const i = seen.indexOf(k);
+  return (i < 0 ? 0 : i) % 5 + 1;
 }
 
 /* 빈 시간 줄 — 블록 수정 모드에서 고른 블록이 있으면 '여기로'(빈 시간 시작, 오늘이면 지금 이후)와 '시각 지정' */
@@ -3473,9 +3516,9 @@ function dayGapHtml(g, d, ctx){
   /* 고른 블록이 없으면 빈 시간을 눌러 그 자리에 매주 블록을 더한다(주간-틀.md를 쓸 수 있을 때) */
   const canAdd = !pb && !past && blkCanWrite();
   const time = canAdd
-    ? "<button type=\"button\" class=\"db-time\" data-act=\"dgapadd\" aria-label=\""+esc(tx("{dayClock}–{dayClock2} 빈 시간에 블록 추가",{dayClock:dayClock(s),dayClock2:dayClock(e)}))+"\">"+dayClock(s)+"<small>"+dayClock(e)+"</small></button>"
-    : "<div class=\"db-time\">"+dayClock(s)+"<small>"+dayClock(e)+"</small></div>";
-  return "<li class=\""+"db k-gap"+(past ? " is-past" : "")+(canAdd ? " can-add" : "")+"\" data-gap=\""+s+","+e+"\">"+time+"<div class=\"db-main\"><div class=\"db-gap\">"+tx("빈 시간 {fmtClock}",{fmtClock:fmtClock(e - s)})+(canAdd ? " <span class=\"db-gap-add\" aria-hidden=\"true\">"+tx("＋ 블록")+"</span>" : "")+"</div>"+(acts ? '<div class="db-acts">'+acts+'</div>' : '')+"</div></li>";
+    ? "<button type=\"button\" class=\"db-time\" data-act=\"dgapadd\" aria-label=\""+esc(tx("{dayClock}–{dayClock2} 빈 시간에 블록 추가",{dayClock:dayClock(s),dayClock2:dayClock(e)}))+"\">"+dayClock(s)+"<small>–"+dayClock(e)+"</small></button>"
+    : "<div class=\"db-time\">"+dayClock(s)+"<small>–"+dayClock(e)+"</small></div>";
+  return "<li class=\""+"db k-gap"+(past ? " is-past" : "")+(canAdd ? " can-add" : "")+"\" data-gap=\""+s+","+e+"\"><span class=\"db-ck none\" aria-hidden=\"true\"></span>"+time+"<div class=\"db-main\"><div class=\"db-gap\">"+tx("빈 시간 {fmtClock}",{fmtClock:fmtClock(e - s)})+(canAdd ? " <span class=\"db-gap-add\" aria-hidden=\"true\">"+tx("＋ 블록")+"</span>" : "")+"</div>"+(acts ? '<div class="db-acts">'+acts+'</div>' : '')+"</div></li>";
 }
 /* 주간 시간표(PC) — 오늘부터 7일 × 08:00~24:00. 블록을 누르면 그 날을 아래 목록에 연다(수정 모드면 고른다).
    수정 모드에서 블록을 골라 두고 빈 곳을 누르면 그 시각(10분 단위)으로 옮긴다 */
@@ -3537,7 +3580,7 @@ function dayEditBarHtml(){
 function dayEventHtml(ev, d, ctx){
   const p = ev.time.split(":"), s = (+p[0])*60 + (+p[1]), e = s + (ev.dur||60);
   const past = d === ctx.t && ctx.now >= e, now = d === ctx.t && ctx.now >= s && ctx.now < e;
-  return "<li class=\""+"db k-cal"+(past?" is-past":"")+(now?" is-now":"")+"\"><div class=\"db-time\">"+dayClock(s)+"<small>"+dayClock(e)+"</small></div><div class=\"db-main\"><div class=\"db-title\"><span class=\"db-name\">"+esc(ev.title)+"</span><span class=\"db-kind\">"+tx("캘린더")+"</span>"+(now ? "<span class=\"db-tag now\">"+tx("지금")+"</span>" : '')+"</div></div></li>";
+  return "<li class=\""+"db k-cal"+(past?" is-past":"")+(now?" is-now":"")+"\"><span class=\"db-ck none\" aria-hidden=\"true\"></span><div class=\"db-time\">"+dayClock(s)+"<small>–"+dayClock(e)+"</small></div><div class=\"db-main\"><div class=\"db-title\"><span class=\"db-subj sx-cal\">"+tx("캘린더")+"</span><span class=\"db-name\">"+esc(ev.title)+"</span>"+(now ? "<span class=\"db-tag now\">"+tx("지금")+"</span>" : '')+"</div></div></li>";
 }
 
 /* 이번 주(일~오늘) 공부 블록: 했음(직접·기록) / 계획 블록 · 감축 · 건너뜀 · 연기. 오늘 아직 안 끝난 블록은 세지 않는다 */
@@ -3606,7 +3649,8 @@ function renderDay(){
   }
 
   const evs = (mode() === "off") ? [] : eventsOn(d);
-  allEl.innerHTML = evs.filter(e=>!e.time).map(e=>"<span title=\""+esc(e.title)+"\">"+tx("종일 · {title}",{title:esc(e.title)})+"</span>").join("");
+  allEl.innerHTML = (dayIsDated(d) ? "<span class=\"day-dated\" title=\""+esc(tx("주간-틀.md '날짜별 블록' 표의 이 날짜 행을 씁니다 — 매주 표는 이 날 쓰지 않습니다"))+"\">"+tx("날짜별 계획")+"</span>" : "")+
+    evs.filter(e=>!e.time).map(e=>"<span title=\""+esc(e.title)+"\">"+tx("종일 · {title}",{title:esc(e.title)})+"</span>").join("");
   /* 빈 시간은 고른 블록 자신이 차지한 자리도 빈 것으로 본다(그 블록을 옮길 때) */
   const exKey = dayEditOn && dayPick && dayPick.date === d ? dayPick.key : null;
   const items = dayEffBlocks(d).map(b=>({ s: b.start, o: 1, html: dayBlockHtml(b, d, ctx), b }))
@@ -3706,6 +3750,9 @@ document.getElementById("dayLine").addEventListener("click", async e=>{
   const row = btn.closest("li[data-bkey]"); if (!row) return;
   const d = addDays(today(), dayOffset), key = row.dataset.bkey;
   const b = dayEffBlocks(d).find(x=>x.key === key); if (!b) return;
+  if (act === "dmore"){ dayOpenKey = d + "|" + key; renderDay(); const r = document.querySelector('#dayLine li[data-bkey="'+(window.CSS && CSS.escape ? CSS.escape(key) : key)+'"] .db-acts button'); if (r) r.focus(); return; }
+  if (act === "dless"){ dayOpenKey = null; renderDay(); return; }
+  dayOpenKey = null;
   if (act === "dstart") dayStart(b);
   else if (act === "dsheet") blkOpenBlock(d, b);
   else if (act === "dpick"){ dayPick = { date: d, key }; renderDay(); }
@@ -3818,7 +3865,9 @@ function blkReport(res, okMsg){
 }
 
 function blkCanWeek(){ return !!(blkCur && blkCanWrite() && (blkCur.mode === "add" || blkCur.tb)); }
-function blkCanOnce(){ return !!(blkCur && blkCur.mode === "edit" && blkCur.b); }
+function blkCanOnce(){ return !!(blkCur && ((blkCur.mode === "edit" && blkCur.b) || (blkCur.mode === "add" && blkDated()))); }
+/* '이 날만'을 주간-틀.md '날짜별 블록' 표에 쓸 수 있는지(브리지 v21). 아니면 예전처럼 이 기기 기록(S.dayPlan) */
+function blkDated(){ return !!(routineData && routineData.v21 && blkCanWrite()); }
 /* 그날 옮겼거나 길이를 바꾼 블록인지 — '원래대로'를 보인다 */
 function blkIsMoved(d, b){ return !!(b && (b.shifted || b.movedFrom || ((dayPlanOf(d)[b.key]||{}).k === "move"))); }
 /* 그날 블록 b를 눌렀을 때 */
@@ -3830,8 +3879,8 @@ function blkOpen(mode, tb, opts){
   if (mode === "edit" && !b && !(tb && blkCanWrite())) return;
   blkCur = { mode, tb: tb || null, d, b, scope:"week", dirty:false, start: opts.start, end: opts.end };
   const canWeek = blkCanWeek();
-  /* 그날 이미 옮겨 둔 블록이면 '이번 주만'으로 연다 */
-  let scope = opts.scope || (blkIsMoved(d, b) ? "once" : "week");
+  /* 그날 이미 옮겨 둔 블록이나 날짜별 계획인 날이면 '이 날만'으로 연다 */
+  let scope = opts.scope || (blkIsMoved(d, b) || (blkDated() && dayIsDated(d)) ? "once" : "week");
   if (!canWeek) scope = "once";
   if (scope === "once" && !blkCanOnce()) scope = "week";
   if (scope === "week" && !canWeek){ blkCur = null; return; }
@@ -3845,7 +3894,9 @@ function blkOpen(mode, tb, opts){
 function blkFill(keep){
   const c = blkCur, once = c.scope === "once", tb = c.tb, b = c.b, canWeek = blkCanWeek();
   let v;
-  if (once) v = { start: b.start, end: b.end, title: b.title };
+  const dated = once && blkDated();
+  if (once && !b) v = { start: c.start, end: c.end, kind:"study", title:"", subject:"", done:"", min:null, drop:false, memo:"" };
+  else if (once) v = { start: b.start, end: b.end, title: b.title, kind: b.kind, subject: b.subject || "", done: b.done || "", min: b.min, drop: b.drop, memo: b.memo || "" };
   else if (tb) v = { days: tb.days, start: tb.start, end: tb.end, kind: tb.kind, title: tb.title, subject: tb.subject || "", done: tb.done || "", min: tb.min, drop: tb.drop };
   else {
     let st = c.start, en = c.end;
@@ -3857,20 +3908,29 @@ function blkFill(keep){
     if (!(en > st)) en = Math.min(st + 60, 1440);
     v = { days:[dayDow(c.d)], start: st, end: en, kind:"study", title:"", subject:"", done:"", min:null, drop:false };
   }
+  if (once && !b){
+    let st = v.start, en = v.end;
+    if (typeof st !== "number"){ const gap = dayGaps(c.d, null).find(g=>g[1] - g[0] >= 30); st = gap ? gap[0] : 9*60; en = gap ? gap[1] : st + 60; }
+    en = Math.min(en, st + 60, 1440); if (!(en > st)) en = Math.min(st + 60, 1440);
+    v.start = st; v.end = en;
+  }
   if (keep){ v.start = keep.start; v.end = keep.end; }
   const head = document.getElementById("blkHead");
   head.textContent = c.mode === "add" ? tx("블록 추가") : tx("'{title}' 고치기",{title:(b || tb).title});
   /* 범위 — 추가는 매주뿐. 매주를 못 쓰면(옛 브리지·사본 여럿·표에 없는 블록) 이번 주만 */
   const scEl = document.getElementById("blkScope");
-  scEl.hidden = c.mode === "add" || !canWeek || !blkCanOnce();
+  scEl.hidden = (c.mode === "add" && !blkDated()) || !canWeek || !blkCanOnce();
+  scEl.querySelector('button[data-scope="once"]').textContent = blkDated() ? tx("이 날만") : tx("이번 주만");
   scEl.querySelectorAll("button[data-scope]").forEach(x=>{ x.setAttribute("aria-pressed", x.dataset.scope === c.scope ? "true" : "false"); x.classList.toggle("on", x.dataset.scope === c.scope); });
   let note;
-  if (c.mode === "add") note = tx("주간-틀.md 표에 더합니다 — 매주 반복됩니다. 이름·요일·시작·끝만 채워도 됩니다.");
+  if (dated) note = tx("{day} 하루만 바꿉니다 — 주간-틀.md '날짜별 블록' 표에 이 날 계획으로 적습니다(Claude도 읽고 고칩니다).",{day:shortDate(c.d) + " " + DOW[dayDow(c.d)]});
+  else if (c.mode === "add") note = tx("주간-틀.md 표에 더합니다 — 매주 반복됩니다. 이름·요일·시작·끝만 채워도 됩니다.");
   else if (!once) note = tb.days.length > 1 ? tx("주간-틀.md 표를 고칩니다 — {days} 모두에 반영됩니다.",{days:blkDaysText(tb.days)}) : tx("주간-틀.md 표를 고칩니다 — 매주 반복에 반영됩니다.");
   else {
     note = tx("{day} 하루만 바꿉니다 — 주간-틀.md는 그대로입니다.",{day:shortDate(c.d) + " " + DOW[dayDow(c.d)]});
     if (!canWeek && !blkCanWrite()) note += " " + (routineData && routineData.v20 ? tx("주간-틀.md 사본이 여러 개라 반복 수정은 쉽니다 — Drive에서 옛 사본을 정리하세요.") : tx("매주 고치려면 Apps Script 브리지를 v{ver} 이상으로 배포하세요.",{ver:BRIDGE_VERSION_REQUIRED}));
   }
+  if (!once && dayIsDated(c.d)) note += " " + tx("{day}은(는) 날짜별 계획이라 매주 표를 고쳐도 그날에는 보이지 않습니다.",{day:shortDate(c.d) + " " + DOW[dayDow(c.d)]});
   document.getElementById("blkNote").textContent = note;
   /* 요일 — 매주는 여러 개, 이번 주만은 오늘부터 7일 중 하루 */
   const daysEl = document.getElementById("blkDays");
@@ -3886,11 +3946,14 @@ function blkFill(keep){
   document.getElementById("blkPresets").hidden = once;
   document.getElementById("blkStart").value = blkTimeVal(v.start);
   document.getElementById("blkEnd").value = blkTimeVal(v.end);
-  /* 이름·종류·더보기는 매주에서만 바꾼다 */
-  document.getElementById("blkNameF").hidden = once;
-  document.getElementById("blkKindF").hidden = once;
-  document.getElementById("blkMore").hidden = once;
-  if (!once){
+  /* 이름·종류·더보기는 매주와 날짜별(이 날만)에서 바꾼다. 메모는 날짜별에서만 */
+  const full = !once || dated;
+  document.getElementById("blkNameF").hidden = !full;
+  document.getElementById("blkKindF").hidden = !full;
+  document.getElementById("blkMore").hidden = !full;
+  document.getElementById("blkMemoF").hidden = !dated;
+  document.getElementById("blkMemo").value = dated ? (v.memo || "") : "";
+  if (full){
     document.getElementById("blkKind").value = v.kind;
     document.getElementById("blkName").value = v.title;
     document.getElementById("blkSubj").value = v.subject;
@@ -3900,9 +3963,11 @@ function blkFill(keep){
     document.getElementById("blkMore").open = false;
     blkSubjChips(); blkMinSync(); blkMoreSum();
   }
-  document.getElementById("blkDel").hidden = !(c.mode === "edit" && !once);
-  document.getElementById("blkOrig").hidden = !(once && blkIsMoved(c.d, b));
-  document.getElementById("blkSave").textContent = c.mode === "add" ? tx("추가") : once ? tx("이번 주만 저장") : tx("매주 저장");
+  document.getElementById("blkDel").hidden = !(c.mode === "edit" && (!once || dated));
+  const origEl = document.getElementById("blkOrig");
+  origEl.hidden = !(once && (dated ? dayIsDated(c.d) : blkIsMoved(c.d, b)));
+  origEl.textContent = dated ? tx("이 날을 매주로 되돌리기") : tx("원래대로");
+  document.getElementById("blkSave").textContent = c.mode === "add" ? tx("추가") : dated ? tx("이 날만 저장") : once ? tx("이번 주만 저장") : tx("매주 저장");
   blkWarn();
 }
 function blkClose(){ document.getElementById("blkSheet").classList.remove("on"); blkCur = null; }
@@ -3939,8 +4004,8 @@ function blkRead(){
   const en = st === null ? null : blkParseTime(document.getElementById("blkEnd").value, true, st);
   if (st === null || en === null) return { error: tx("시작·끝 시각을 입력하세요.") };
   if (en <= st) return { error: tx("끝이 시작보다 늦어야 합니다.") };
-  if (once) return { once: { date: pressed[0].dataset.date, start: st, end: en } };
-  const days = pressed.map(b=>+b.dataset.d);
+  if (once && !blkDated()) return { once: { date: pressed[0].dataset.date, start: st, end: en } };
+  const days = once ? [dayDow(pressed[0].dataset.date)] : pressed.map(b=>+b.dataset.d);
   const title = document.getElementById("blkName").value.replace(/\s+/g, " ").trim();
   if (!title) return { error: tx("이름을 입력하세요.") };
   const mm = document.getElementById("blkMinMode").value;
@@ -3950,8 +4015,10 @@ function blkRead(){
     min = parseInt(document.getElementById("blkMinN").value, 10);
     if (!(min >= 1 && min < en - st)) return { error: tx("최소판은 블록보다 짧은 분이어야 합니다.") };
   }
-  return { block: { days, start: st, end: en, kind: document.getElementById("blkKind").value || "study", title,
-    subject: blkSubjList().join(", "), done: document.getElementById("blkDone").value.replace(/\s+/g, " ").trim(), min, drop } };
+  const block = { days, start: st, end: en, kind: document.getElementById("blkKind").value || "study", title,
+    subject: blkSubjList().join(", "), done: document.getElementById("blkDone").value.replace(/\s+/g, " ").trim(), min, drop };
+  if (once){ block.memo = document.getElementById("blkMemo").value.replace(/\s+/g, " ").trim(); return { once: { date: pressed[0].dataset.date, start: st, end: en }, block }; }
+  return { block };
 }
 /* 겹치는 다른 블록(같은 요일, 버퍼는 제외) — 저장 전에 보여 주고 한 번 더 묻는다 */
 function blkOverlaps(b){
@@ -3968,7 +4035,7 @@ function blkOverlaps(b){
 /* 이번 주만 — 그날 겹치는 블록·일정 */
 function blkOnceOverlaps(o){
   const c = blkCur;
-  return dayOverlaps(o.date, o.start, o.end - o.start, o.date === c.d ? c.b.key : null).map(([s,e])=>dayClock(s) + "–" + dayClock(e));
+  return dayOverlaps(o.date, o.start, o.end - o.start, o.date === c.d && c.b ? c.b.key : null).map(([s,e])=>dayClock(s) + "–" + dayClock(e));
 }
 function blkWarn(){
   const r = blkRead(), el = document.getElementById("blkWarn");
@@ -4004,6 +4071,7 @@ async function blkSave(){
   if (!blkCur || blkBusy) return;
   const r = blkRead();
   if (r.error){ toast(r.error); return; }
+  if (r.once && r.block) return blkSaveDated(r.once, r.block);
   if (r.once) return blkSaveOnce(r.once);
   const b = r.block, tb = blkCur.tb, mode = blkCur.mode;
   const hit = blkOverlaps(b);
@@ -4029,7 +4097,66 @@ async function blkSaveOnce(o){
   blkClose(); dayPick = null; renderDay();
   toast(tx("'{title}'을(를) {dayWhere}–{dayClock}로 바꿨습니다(이번 주만) — 다시 눌러 '원래대로'로 되돌립니다.",{title:b.title,dayWhere:dayWhere(o.date, o.start),dayClock:dayClock(o.end)}));
 }
+/* ── 날짜별(이 날만, 브리지 v21) ── 그 날의 블록 전체를 '날짜별 블록' 표에 한 번에 쓴다(dayset) */
+function dayRowOf(b){ return { start: b.start, end: b.end, kind: b.kind || "study", title: b.title, subject: b.subject || "", done: b.done || "",
+  min: b.min || null, drop: !!b.drop, memo: b.memo || "" }; }
+/* 그 날 지금 보이는 블록(옮겨 간 것 제외, 옮겨 온 것 포함)을 표에 쓸 행으로. exKey 블록은 뺀다 */
+function dayRowsOf(d, exKey){
+  return dayEffBlocks(d).filter(x=>x.key !== exKey && (dayPlanOf(d)[x.key]||{}).k !== "move").map(x=>({ row: dayRowOf(x), oldKey: x.key }));
+}
+/* 쓴 뒤 — 했음·건너뜀·감축 표시를 새 키(시작|이름)로 옮기고 옮김(at·dur)은 버린다(행에 이미 들어갔다) */
+function dayMigrateStatus(d, list){
+  const m = Object.assign({}, (S.dayPlan||{})[d] || {}), add = {};
+  list.forEach(x=>{
+    if (!x.oldKey) return;
+    const v = m[x.oldKey]; delete m[x.oldKey];
+    if (v && /^(done|skip|min)$/.test(v.k||"")) add[x.row.start + "|" + x.row.title] = { k: v.k };
+  });
+  Object.assign(m, add);
+  S.dayPlan = S.dayPlan || {};
+  if (Object.keys(m).length) S.dayPlan[d] = m; else delete S.dayPlan[d];
+  save();
+}
+async function dayWriteDate(d, list){
+  const res = await routineApply({ type:"dayset", date: d, blocks: list.map(x=>x.row), purgeBefore: addDays(today(), -14) });
+  if (res && res.ok) dayMigrateStatus(d, list);
+  return res;
+}
+async function blkSaveDated(o, blk){
+  const c = blkCur, b = c.b;
+  if (o.date !== c.d && o.start < dayEarliest(o.date)){ toast(tx("지난 시각으로는 옮길 수 없습니다.")); return; }
+  const hit = blkOnceOverlaps(o);
+  if (hit.length && !(await confirmDialog(tx("'{title}'이(가) 그날 다른 블록·일정과 {join}에서 겹칩니다. 그래도 저장할까요?",{title:blk.title,join:hit.join(", ")})))) return;
+  const nb = { row: dayRowOf(Object.assign({}, blk, { start: o.start, end: o.end })), oldKey: o.date === c.d && b ? b.key : null };
+  const btn = document.getElementById("blkSave"); btn.disabled = true;
+  let res;
+  if (o.date === c.d) res = await dayWriteDate(c.d, dayRowsOf(c.d, b ? b.key : null).concat([nb]));
+  else {
+    res = b ? await dayWriteDate(c.d, dayRowsOf(c.d, b.key)) : { ok:true };
+    if (res && res.ok) res = await dayWriteDate(o.date, dayRowsOf(o.date, null).concat([nb]));
+  }
+  btn.disabled = false;
+  const ok = blkReport(res, tx("'{title}'을(를) {day} 계획에 적었습니다 — 주간-틀.md '날짜별 블록' 표.",{title:blk.title,day:shortDate(o.date) + " " + DOW[dayDow(o.date)]}));
+  if (ok || (res && res.conflict)){ blkClose(); dayPick = null; renderDay(); }
+}
+async function blkDeleteDated(){
+  const c = blkCur, b = c.b;
+  if (!(await confirmDialog(tx("'{title}'을(를) {day}에서 지울까요? 이 날 계획(날짜별 블록)에서만 빠지고 매주 표는 그대로입니다.",{title:b.title,day:shortDate(c.d) + " " + DOW[dayDow(c.d)]})))) return;
+  const rest = dayRowsOf(c.d, b.key);
+  if (!rest.length){ toast(tx("이 날의 마지막 블록이라 지우면 매주 표로 돌아갑니다 — '이 날을 매주로 되돌리기'를 쓰세요.")); return; }
+  const res = await dayWriteDate(c.d, rest);
+  const ok = blkReport(res, tx("'{title}'을(를) 이 날 계획에서 지웠습니다.",{title:b.title}));
+  if (ok || (res && res.conflict)){ blkClose(); renderDay(); }
+}
+async function blkRevertDate(){
+  const c = blkCur, day = shortDate(c.d) + " " + DOW[dayDow(c.d)];
+  if (!(await confirmDialog(tx("{day}의 날짜별 계획을 지우고 매주 표로 되돌릴까요? 주간-틀.md '날짜별 블록' 표에서 그날 행이 모두 빠집니다.",{day:day})))) return;
+  const res = await routineApply({ type:"dayset", date: c.d, blocks: [], purgeBefore: addDays(today(), -14) });
+  const ok = blkReport(res, tx("{day}을(를) 매주 표로 되돌렸습니다.",{day:day}));
+  if (ok || (res && res.conflict)){ blkClose(); renderDay(); }
+}
 async function blkDelete(){
+  if (blkCur && blkCur.scope === "once" && blkDated() && blkCur.b && !blkBusy) return blkDeleteDated();
   if (!blkCur || !blkCur.tb || blkBusy) return;
   const tb = blkCur.tb;
   if (!(await confirmDialog(tx("'{title}'을(를) 매주에서 지울까요? 주간-틀.md의 '지운 블록' 표로 옮겨지고, 이 화면의 '지운 블록'에서 되살릴 수 있습니다.",{title:tb.title})))) return;
@@ -4110,6 +4237,7 @@ document.getElementById("blkMinMode").addEventListener("change", ()=>{ blkMinSyn
 document.getElementById("blkSave").addEventListener("click", blkSave);
 document.getElementById("blkDel").addEventListener("click", blkDelete);
 document.getElementById("blkOrig").addEventListener("click", ()=>{
+  if (blkCur && blkCur.scope === "once" && blkDated()){ if (!blkBusy) blkRevertDate(); return; }
   if (!blkCur || !blkCur.b) return;
   const c = blkCur; blkClose(); dayRestore(c.d, c.b);
 });

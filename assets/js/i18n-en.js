@@ -1124,12 +1124,12 @@ Object.assign(I18N_DICT.en, {
     "<b>Overdue share</b> — a block whose end time has passed without being filled. It's not a failure, just work still left for today.",
   "밀린 몫":
     "Overdue share",
-  "<b>시작</b> — 이 블록의 과목으로 시간 추적을 시작한다(끝 시각이 지나도 된다)":
-    "<b>Start</b> — starts the time tracker with this block's subject (it works even after the end time).",
+  "<b>시작</b> — 이 블록의 과목으로 시간 추적을 시작한다(끝 시각이 지나도 된다). 버튼은 지금 블록에만 보이고, 다른 블록은 이름 줄 끝의 ⋯를 누르면 시작·감축·연기·건너뜀이 펼쳐진다":
+    "<b>Start</b> — starts the time tracker with this block's subject (it works even after the end time). Buttons show only on the current block; on other blocks tap ⋯ at the end of the name line to open Start, Trim, Postpone and Skip.",
   "<b>주간</b> — 오늘부터 7일의 블록을 08:00~24:00 시간표로 본다(폰은 요일 탭). 빈 시간도 '빈 시간'으로 보인다":
     "<b>Week</b> — shows the next 7 days of blocks as a 08:00–24:00 timetable (day tabs on a phone). Free time shows up as “Free time” too.",
-  "<b>했음</b> — 타이머 없이 끝낸 블록을 했다고 표시한다":
-    "<b>Done</b> — marks a block as done without using the timer.",
+  "<b>체크 칸(했음)</b> — 블록 왼쪽 칸을 누르면 타이머 없이 끝낸 블록을 했다고 표시한다. 다시 누르면 되돌린다. 기록으로 채운 블록은 초록 ✓":
+    "<b>Check box (done)</b> — tap the box on the left of a block to mark it done without the timer. Tap again to undo. Blocks filled by tracked time show a green ✓.",
   "<b>감축 N분</b> — 오늘은 N분만 한다":
     "<b>Trim N min</b> — do only N minutes today.",
   "감축 N분":
@@ -1795,4 +1795,49 @@ Object.assign(I18N_DICT.en, {
     "<b>Tap a block</b> — tap a block's time or name to open the edit sheet. Change the days, start and end directly, or move the whole block by ±15 minutes. “Every week” edits the weekly-template.md table; “This week only” changes just that day (the table stays). Tap free time to add a block there.",
   "<b>블록에 안 붙은 할 일</b> — 📅가 그날이거나 지난 열린 할 일 중 그날 어느 블록 과목에도 안 붙은 것. 눌러 펼치면 바로 체크하거나 시작한다":
     "<b>Tasks not in any block</b> — open tasks dated (📅) that day or earlier that don't match any of that day's block subjects. Tap to expand, then check them off or start one right away."
+});
+Object.assign(I18N_DICT.en, {
+  "{title} 했음 — 눌러 되돌리기":
+    "{title} done — tap to undo",
+  "기록으로 채움":
+    "Filled by tracked time",
+  "{title} 했음으로 표시":
+    "Mark {title} as done",
+  "{title} 버튼 더 보기":
+    "More actions for {title}",
+});
+Object.assign(I18N_DICT.en, {
+  "메모: {memo}": "Note: {memo}",
+  "주간-틀.md '날짜별 블록' 표의 이 날짜 행을 씁니다 — 매주 표는 이 날 쓰지 않습니다":
+    "Uses this date's rows in the “Dated blocks” table of weekly-template.md — the weekly table is not used on this day",
+  "날짜별 계획": "Dated plan",
+  "이 날만": "This day only",
+  "{day} 하루만 바꿉니다 — 주간-틀.md '날짜별 블록' 표에 이 날 계획으로 적습니다(Claude도 읽고 고칩니다).":
+    "Changes {day} only — writes it as that day's plan in the “Dated blocks” table of weekly-template.md (Claude reads and edits it too).",
+  "{day}은(는) 날짜별 계획이라 매주 표를 고쳐도 그날에는 보이지 않습니다.":
+    "{day} has a dated plan, so weekly edits won't show on that day.",
+  "이 날을 매주로 되돌리기": "Back to weekly for this day",
+  "이 날만 저장": "Save for this day",
+  "'{title}'이(가) 그날 다른 블록·일정과 {join}에서 겹칩니다. 그래도 저장할까요?":
+    "“{title}” overlaps other blocks or events that day at {join}. Save anyway?",
+  "'{title}'을(를) {day} 계획에 적었습니다 — 주간-틀.md '날짜별 블록' 표.":
+    "Wrote “{title}” into the plan for {day} — “Dated blocks” table in weekly-template.md.",
+  "'{title}'을(를) {day}에서 지울까요? 이 날 계획(날짜별 블록)에서만 빠지고 매주 표는 그대로입니다.":
+    "Remove “{title}” from {day}? It leaves only that day's plan (dated blocks); the weekly table stays.",
+  "이 날의 마지막 블록이라 지우면 매주 표로 돌아갑니다 — '이 날을 매주로 되돌리기'를 쓰세요.":
+    "This is the day's last block, so removing it would fall back to the weekly table — use “Back to weekly for this day”.",
+  "'{title}'을(를) 이 날 계획에서 지웠습니다.": "Removed “{title}” from this day's plan.",
+  "{day}의 날짜별 계획을 지우고 매주 표로 되돌릴까요? 주간-틀.md '날짜별 블록' 표에서 그날 행이 모두 빠집니다.":
+    "Clear the dated plan for {day} and go back to the weekly table? All of that day's rows leave the “Dated blocks” table.",
+  "{day}을(를) 매주 표로 되돌렸습니다.": "{day} is back on the weekly table.",
+  "메모 <small class=\"mini\">이 날만 · 바꾼 점·결과 한 줄</small>": "Note <small class=\"mini\">this day only · one line on what changed or how it went</small>",
+  "예: 시험 끝나고 바로 학교에서": "e.g. right after the exam, at school",
+});
+Object.assign(I18N_DICT.en, {
+  "메모": "Note",
+  "이 날만 · 바꾼 점·결과 한 줄": "this day only · one line on what changed or how it went",
+});
+Object.assign(I18N_DICT.en, {
+  "<b>날짜별 계획</b> — 주간-틀.md '날짜별 블록' 표에 그 날짜 행이 있으면 그날은 매주 표 대신 그 행들을 쓴다(위에 '날짜별 계획' 표시). Claude가 시험 주 같은 계획을 여기에 적고, 블록 고치기 창의 '이 날만'으로 고친 시각·이름·메모도 여기에 적힌다. '이 날을 매주로 되돌리기'로 그날 행을 지운다":
+    "<b>Dated plan</b> — if the “Dated blocks” table in weekly-template.md has rows for a date, that day uses those rows instead of the weekly table (marked “Dated plan” at the top). Claude writes plans such as exam weeks there, and times, names and notes you change with “This day only” in the edit sheet are written there too. “Back to weekly for this day” removes that day's rows.",
 });

@@ -462,6 +462,7 @@ async function pushRemoteState(){
   if (!S.settings.scriptUrl) return "off";
   /* 예전엔 올리는 중이면 그냥 돌아가 그 사이의 마지막 변경이 빠졌다 → 끝난 뒤 한 번 더 올린다 */
   if (remoteSyncing){ remotePushAgain = true; return "queued"; }
+  /* 백업 파일을 불러온 뒤 확인 전 — 원격에 올리지 않는다 */
   /* 빈 기기 보호 — 단, 기준본 이후 이 기기에서 지워서 비었다면 그 삭제는 올린다 */
   if (isEmptyState() && !isIntentionalEmpty() && !emptyIntent()){
     setSyncStatus(tx("동기화 보류 · 로컬에 데이터 없음"));
@@ -5845,26 +5846,174 @@ document.getElementById("btnTheme").addEventListener("click", ()=>{
   S.settings.theme = current === "system" ? "light" : (current === "light" ? "dark" : "system");
   applyTheme(); save();
 });
-document.getElementById("btnExport").addEventListener("click", ()=>{
-  download(new Blob([JSON.stringify(S,null,2)],{type:"application/json"}), "dashboard-"+today()+".json");
+/* ══ 백업 파일 내보내기·불러오기 (2026-12-18 고침, 같은 날 Codex 재검토로 다시 설계) ══════════════════
+   - 내보내기: 기본으로 연동 정보(웹 앱 URL·토큰·OAuth 클라이언트 ID)를 뺀다. 설정의 체크를 켰을 때만 넣는다.
+   - 불러오기는 두 단계다. ① 파일 → 형식 검사 → '미리보기'(메모리에만 둔다. 이 기기의 저장 키·원격·다른 탭·예전 버전
+     탭 어디에도 안 보인다) ② '확정'하면 그때 지금 상태를 dd-restore-backup에 두고, 바꾸고, 이 기기에 저장이 성공한
+     뒤에 동기화 서버와 다시 비교해 올린다(기준본 이후 다른 기기가 더한 기록은 병합으로 남는다).
+     예전 설계(바꾼 뒤 '이대로 쓰기'까지 원격만 막음)는 확정 전 데이터가 운영 저장 키에 들어가, 진행 중이던 동기화·
+     다른 탭·예전 버전 탭이 그대로 올려 버릴 수 있었다.
+   - 이 기기의 연동 설정(URL·토큰·클라이언트 ID·캘린더 방식·볼트 연동)은 그대로 두고, 파일 속 연동 정보는 쓰지 않는다.
+   - 되돌리기는 '불러오기가 바꾼 것만' 거꾸로 되돌린다(불러온 뒤 상태 → 지금 → 불러오기 전 상태의 세 쪽 병합).
+     그래서 불러온 뒤 이 탭이나 다른 탭에서 더한 기록은 남는다. */
+const LINK_KEYS = ["scriptUrl", "scriptToken", "clientId"];                 /* 파일에 넣지 않는 비밀 */
+const DEVICE_KEYS = LINK_KEYS.concat(["calMode", "vaultEnabled"]);          /* 불러와도 이 기기 값을 지키는 설정 */
+const RESTORE_BACKUP = "dd-restore-backup";
+const BK_ARRAYS = ["todos","sessions","plans","subjects","habits","deadlines","reviews","routine","applications","dismissedPlans"];
+const BK_OBJECTS = ["settings","sleep","journal","wrap","dayPlan","workout"];
+try{ localStorage.removeItem("dd-restore-hold"); }catch(e){}   /* 예전 설계의 보류 표시가 남아 있으면 지운다 */
+function exportState(withLinks){
+  const o = JSON.parse(JSON.stringify(S));
+  o.settings = Object.assign({}, o.settings||{});
+  if (!withLinks) LINK_KEYS.forEach(k=>{ delete o.settings[k]; });
+  o._export = { app:"daily-dashboard", at:new Date().toISOString(), links:!!withLinks };
+  return o;
+}
+document.getElementById("btnExport").addEventListener("click", async ()=>{
+  const withLinks = document.getElementById("exportLinks").checked;
+  if (withLinks && !(await confirmDialog(tx("웹 앱 URL과 토큰을 파일에 넣습니다. 이 파일을 가진 사람은 내 캘린더·드라이브 연동에 접근할 수 있습니다. 계속할까요?")))) return;
+  download(new Blob([JSON.stringify(exportState(withLinks),null,2)],{type:"application/json"}), "dashboard-"+today()+".json");
+});
+/* 형식 검사 — 문제가 있으면 이유 문자열, 괜찮으면 null */
+function backupProblem(d){
+  if (!d || typeof d !== "object" || Array.isArray(d)) return tx("JSON 객체가 아닙니다");
+  if (!Array.isArray(d.todos)) return tx("할 일 목록(todos)이 없습니다");
+  for (const k of BK_ARRAYS){
+    if (d[k] === undefined) continue;
+    if (!Array.isArray(d[k])) return tx("'{k}' 칸의 형식이 맞지 않습니다",{k:k});
+    if (k !== "dismissedPlans" && d[k].some(x=>!x || typeof x !== "object" || Array.isArray(x))) return tx("'{k}' 칸의 형식이 맞지 않습니다",{k:k});
+  }
+  for (const k of BK_OBJECTS){
+    if (d[k] === undefined) continue;
+    if (!d[k] || typeof d[k] !== "object" || Array.isArray(d[k])) return tx("'{k}' 칸의 형식이 맞지 않습니다",{k:k});
+  }
+  if (d.savedAt !== undefined && typeof d.savedAt !== "number") return tx("'{k}' 칸의 형식이 맞지 않습니다",{k:"savedAt"});
+  return null;
+}
+function backupCounts(st){
+  const n = v=>Array.isArray(v) ? v.length : (v && typeof v === "object" ? Object.keys(v).length : 0);
+  return [
+    [tx("할 일"), n(st.todos)], [tx("공부 기록"), n(st.sessions)], [tx("공부 계획"), n(st.plans)],
+    [tx("습관"), n(st.habits)], [tx("수면 기록"), n(st.sleep)], [tx("회고"), n(st.journal)],
+    [tx("운동 기록"), n((st.workout||{}).log)], [tx("날짜별 계획"), n(st.dayPlan)]
+  ];
+}
+/* 전체를 바꾼다(남는 칸 없이) — 이 기기의 연동 설정은 지킨다 */
+function replaceState(next, keepFrom){
+  const keep = {}; DEVICE_KEYS.forEach(k=>{ if (keepFrom[k] !== undefined) keep[k] = keepFrom[k]; });
+  const onb = keepFrom.onboardDone;
+  Object.keys(S).forEach(k=>{ delete S[k]; });
+  Object.assign(S, { version:5, savedAt:0, deadlines:[], todos:[], subjects:[], sessions:[], plans:[], habits:[],
+    sleep:{}, journal:{}, wrap:{}, reviews:[], routine:[], applications:[], dayPlan:{}, workout:{}, dismissedPlans:[] }, next);
+  const st = Object.assign({}, S.settings||{});
+  DEVICE_KEYS.forEach(k=>{ delete st[k]; });
+  S.settings = Object.assign({}, DEFAULTS, st, keep);
+  if (onb !== undefined) S.settings.onboardDone = onb;
+  delete S._lw; delete S._export;
+}
+function restoreBackupLoad(){ try{ return JSON.parse(localStorage.getItem(RESTORE_BACKUP) || "null"); }catch(e){ return null; } }
+function renderRestoreUndo(){
+  const row = document.getElementById("restoreUndoRow"); if (!row) return;
+  const bk = restoreBackupLoad();
+  row.hidden = !(bk && bk.before && bk.after);
+}
+function afterReplace(){
+  applyTheme(); renderModeLabel();
+  document.getElementById("journal").dataset.d = "";
+  renderAll(); renderRestoreUndo();
+}
+/* 이 기기에 바로 쓰고 결과를 돌려준다 — 실패하면 호출한 쪽이 되돌린다 */
+function commitLocalNow(){
+  S.savedAt = Date.now();
+  noteEmptyIntent();
+  return persistNow() === true && !lwFailed;
+}
+async function restoreUndo(){
+  const bk = restoreBackupLoad();
+  if (!bk || !bk.before || !bk.after){ toast(tx("되돌릴 백업이 없습니다.")); return; }
+  const at = String(bk.at||"").slice(0,16).replace("T"," ");
+  if (!(await confirmDialog(tx("불러오기 전 상태({at})로 되돌릴까요? 불러온 뒤에 더하거나 고친 기록은 남깁니다.",{at:at})))) return;
+  lwFlushNow();
+  const prev = JSON.parse(JSON.stringify(S));
+  const keep = Object.assign({}, S.settings);
+  /* 불러온 직후(after) → 지금(S) → 불러오기 전(before): 불러오기가 바꾼 것만 되돌리고, 그 뒤의 편집은 지금 쪽을 따른다 */
+  const merged = syncMerge(lwStrip(bk.after), Object.assign({}, S), lwStrip(bk.before), true);
+  replaceState(merged, keep);
+  if (!commitLocalNow()){
+    replaceState(prev, prev.settings); afterReplace();
+    toast(tx("이 기기에 저장하지 못해 되돌리지 않았습니다."));
+    return;
+  }
+  try{ localStorage.removeItem(RESTORE_BACKUP); }catch(e){}
+  afterReplace();
+  const r = await pushRemoteState();
+  toast(r === "fail" ? tx("되돌렸습니다. 동기화 서버에는 아직 올리지 못했습니다.") : tx("불러오기 전 상태로 되돌렸습니다."));
+}
+document.addEventListener("click", e=>{
+  const t = e.target.closest ? e.target : null; if (!t) return;
+  if (t.closest("#btnRestoreUndo")) restoreUndo();
 });
 document.getElementById("btnImport").addEventListener("click", ()=>document.getElementById("fileImport").click());
+let restoreBusy = false;
 document.getElementById("fileImport").addEventListener("change", e=>{
   const f = e.target.files[0]; if(!f) return;
   const fr = new FileReader();
-  fr.onload = ()=>{
+  fr.onload = async ()=>{
+    if (restoreBusy){ toast(tx("이전 불러오기를 처리 중입니다.")); return; }
+    let data;
+    try{ data = JSON.parse(fr.result); }catch(err){ data = undefined; }
+    const bad = data === undefined ? tx("JSON 파일이 아닙니다") : backupProblem(data);
+    if (bad){ toast(tx("불러오기 실패: {why}. 대시보드에서 내보낸 JSON 파일인지 확인해 주세요.",{why:bad})); return; }
+    lwStrip(data);
+    const hadLinks = !!(data.settings && LINK_KEYS.some(k=>data.settings[k]));
+    delete data._export;
+    /* ① 미리보기 — 파일 내용은 이 함수 안(메모리)에만 있다 */
+    const cur = backupCounts(S), nxt = backupCounts(data);
+    lwFlushNow();
+    const seen = lwStrip(JSON.parse(JSON.stringify(S)));   /* 미리보기에 보여 준 '지금' */
+    const lines = cur.map((c,i)=>"· "+c[0]+"  "+c[1]+" → "+nxt[i][1]);
+    const when = data.savedAt ? new Date(data.savedAt) : null;
+    const msg = tx("이 기기의 기록을 파일 내용으로 바꿉니다.")+"\n"+
+      (when ? tx("파일 저장 시각: {d}",{d:ymd(when)+" "+hm(when)})+"\n" : "")+
+      tx("지금 → 파일")+"\n"+lines.join("\n")+"\n\n"+
+      (hadLinks ? tx("파일에 연동 정보가 있지만 적용하지 않고, 이 기기의 연동 설정을 그대로 둡니다.")+"\n" : "")+
+      tx("확정하기 전에는 이 기기와 동기화 서버에 아무것도 쓰지 않습니다. 확정하면 지금 상태를 되돌리기용으로 보관하고, 동기화 서버와 다시 비교해 다른 기기의 새 기록은 남깁니다.");
+    restoreBusy = true;
     try{
-      const data = JSON.parse(fr.result);
-      if(!data || typeof data!=="object" || !Array.isArray(data.todos)) throw new Error("형식 불일치");
-      S = Object.assign(S, data);
-      S.settings = Object.assign({}, DEFAULTS, S.settings||{});
-      S.sleep = S.sleep||{}; S.journal = S.journal||{}; S.wrap = S.wrap||{}; S.reviews = S.reviews||[];
-      S.applications = S.applications||[];
-      save(); applyTheme(); renderModeLabel();
-      document.getElementById("journal").dataset.d = "";
-      renderAll();
-      toast(tx("데이터를 불러왔습니다."));
-    }catch(err){ toast(tx("불러오기 실패: 대시보드에서 내보낸 JSON 파일인지 확인해 주세요.")); }
+      if (!(await confirmDialog(msg))) return;
+      /* ② 확정 */
+      lwFlushNow();
+      const prev = JSON.parse(JSON.stringify(S));
+      const oldBackup = (()=>{ try{ return localStorage.getItem(RESTORE_BACKUP); }catch(err){ return null; } })();
+      replaceState(data, prev.settings);
+      /* 미리보기를 연 뒤 다른 탭·동기화로 바뀐 것이 있으면(Codex 3차) 미리보기 때 상태를 기준으로 합친다:
+         파일이 바꾼 것은 파일대로, 그 사이 새로 생긴 변경은 남긴다(겹치면 새 변경 쪽) */
+      const moved = !syncSame(lwStrip(JSON.parse(JSON.stringify(prev))), seen);
+      if (moved) replaceState(syncMerge(seen, lwStrip(JSON.parse(JSON.stringify(prev))), JSON.parse(JSON.stringify(S)), true), prev.settings);
+      const after = JSON.parse(JSON.stringify(S));
+      try{
+        localStorage.setItem(RESTORE_BACKUP, JSON.stringify({ at:new Date().toISOString(), before:prev, after:after }));
+      }catch(err){
+        replaceState(prev, prev.settings);
+        toast(tx("되돌리기용 백업을 저장할 공간이 없어 불러오지 않았습니다."));
+        return;
+      }
+      let drawn = true;
+      try{ afterReplace(); }catch(err){ console.warn("불러오기 적용 실패", err); drawn = false; }
+      if (!drawn || !commitLocalNow()){
+        replaceState(prev, prev.settings);
+        try{ if (oldBackup) localStorage.setItem(RESTORE_BACKUP, oldBackup); else localStorage.removeItem(RESTORE_BACKUP); }catch(err){}
+        lwDirty = true; lwFlushNow();
+        afterReplace();
+        toast(drawn ? tx("이 기기에 저장하지 못해 불러오지 않았습니다.") : tx("불러온 데이터를 화면에 그리지 못해 원래대로 두었습니다."));
+        return;
+      }
+      /* 이 기기에 저장된 뒤에만 원격과 비교해 올린다 */
+      const r = await pushRemoteState();
+      toast((r === "fail" ? tx("데이터를 불러왔습니다. 동기화 서버에는 아직 올리지 못했습니다(다음 동기화 때 다시).")
+        : tx("데이터를 불러왔습니다. 설정의 데이터 항목에서 되돌릴 수 있습니다."))
+        + (moved ? " " + tx("미리보기 뒤에 다른 탭에서 바뀐 내용도 남겼습니다.") : ""));
+    } finally { restoreBusy = false; }
   };
   fr.readAsText(f); e.target.value = "";
 });
@@ -6196,6 +6345,7 @@ document.getElementById("btnOnbAgain").addEventListener("click", async ()=>{
   if (onbNeeded()) openOnboarding(false);
 
   if (carried) toast(tx("어제까지 남은 할 일 {carried}개를 오늘로 옮겼습니다.",{carried:carried}));
+  renderRestoreUndo();
 
   if (mode()==="script" && S.settings.scriptUrl){
     syncCalendar();

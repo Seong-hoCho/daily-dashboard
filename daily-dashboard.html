@@ -696,7 +696,9 @@
         <button class="ghost" id="btnIcs">캘린더 파일(.ics) 내보내기</button>
         <input type="file" id="fileImport" accept="application/json" hidden>
       </div>
-      <div class="hint">브라우저 저장소에 보관됩니다. 기기를 옮기거나 브라우저 데이터를 지우기 전에 내보내 두세요.</div>
+      <label class="switch"><input type="checkbox" id="exportLinks"> 내보낼 때 연동 정보(웹 앱 URL·토큰) 포함</label>
+      <div class="hint">브라우저 저장소에 보관됩니다. 기기를 옮기거나 브라우저 데이터를 지우기 전에 내보내 두세요. 연동 정보는 기본으로 빼고 내보내며, 불러올 때는 파일에 있어도 적용하지 않고 이 기기의 연동을 그대로 둡니다. 불러오기는 미리보기에서 확정해야 적용됩니다.</div>
+      <div class="row" id="restoreUndoRow" hidden><button type="button" class="ghost" id="btnRestoreUndo">불러오기 전으로 되돌리기</button></div>
     </div>
     <div class="field">
       <label>개인정보 안내</label>

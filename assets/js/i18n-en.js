@@ -1856,3 +1856,46 @@ Object.assign(I18N_DICT.en, {
   "동기화 서버에 올리지 못했습니다. 이 기기의 데이터는 그대로 있습니다.":
     "Couldn't upload to the sync server. The data on this device is unchanged.",
 });
+/* 2026-12-18 백업 파일 내보내기·불러오기 개선 */
+Object.assign(I18N_DICT.en, {
+  "웹 앱 URL과 토큰을 파일에 넣습니다. 이 파일을 가진 사람은 내 캘린더·드라이브 연동에 접근할 수 있습니다. 계속할까요?":
+    "The web app URL and token will be written to the file. Anyone with this file can reach your Calendar and Drive connection. Continue?",
+  "JSON 객체가 아닙니다": "it is not a JSON object",
+  "할 일 목록(todos)이 없습니다": "it has no to-do list (todos)",
+  "'{k}' 칸의 형식이 맞지 않습니다": "the '{k}' field has the wrong format",
+  "공부 기록": "Study sessions",
+  "공부 계획": "Study plans",
+  "습관": "Habits",
+  "수면 기록": "Sleep entries",
+  "회고": "Journal entries",
+  "운동 기록": "Workout logs",
+  "되돌릴 백업이 없습니다.": "There is no backup to restore.",
+  "불러오기 전 상태로 되돌렸습니다.": "Restored the state from before the import.",
+  "JSON 파일이 아닙니다": "it is not a JSON file",
+  "불러오기 실패: {why}. 대시보드에서 내보낸 JSON 파일인지 확인해 주세요.": "Import failed: {why}. Check that this is a JSON file exported from the dashboard.",
+  "이 기기의 기록을 파일 내용으로 바꿉니다.": "This replaces the records on this device with the file's contents.",
+  "파일 저장 시각: {d}": "File saved: {d}",
+  "지금 → 파일": "Now → file",
+  "파일에 연동 정보가 있지만 적용하지 않고, 이 기기의 연동 설정을 그대로 둡니다.": "The file contains connection details, but they won't be applied. This device keeps its own connection settings.",
+  "되돌리기용 백업을 저장할 공간이 없어 불러오지 않았습니다.": "Not imported: there is no room to keep a backup for undo.",
+  "불러온 데이터를 화면에 그리지 못해 원래대로 두었습니다.": "The imported data couldn't be displayed, so nothing was changed.",
+});
+Object.assign(I18N_DICT.en, {
+  "내보낼 때 연동 정보(웹 앱 URL·토큰) 포함": "Include connection details (web app URL, token) when exporting",
+  "불러오기 전으로 되돌리기": "Undo the last import",
+});
+Object.assign(I18N_DICT.en, {
+  "불러오기 전 상태({at})로 되돌릴까요? 불러온 뒤에 더하거나 고친 기록은 남깁니다.":
+    "Go back to the state before the import ({at})? Records you added or changed after the import are kept.",
+  "이 기기에 저장하지 못해 되돌리지 않았습니다.": "Couldn't save on this device, so nothing was undone.",
+  "되돌렸습니다. 동기화 서버에는 아직 올리지 못했습니다.": "Undone. It hasn't reached the sync server yet.",
+  "이전 불러오기를 처리 중입니다.": "Still handling the previous import.",
+  "확정하기 전에는 이 기기와 동기화 서버에 아무것도 쓰지 않습니다. 확정하면 지금 상태를 되돌리기용으로 보관하고, 동기화 서버와 다시 비교해 다른 기기의 새 기록은 남깁니다.":
+    "Nothing is written to this device or the sync server until you confirm. When you confirm, the current state is kept for undo, and the sync server is checked again so new records from other devices are kept.",
+  "이 기기에 저장하지 못해 불러오지 않았습니다.": "Couldn't save on this device, so the file wasn't imported.",
+  "데이터를 불러왔습니다. 동기화 서버에는 아직 올리지 못했습니다(다음 동기화 때 다시).": "Data imported. It hasn't reached the sync server yet (it will retry on the next sync).",
+  "데이터를 불러왔습니다. 설정의 데이터 항목에서 되돌릴 수 있습니다.": "Data imported. You can undo it under Data in Settings.",
+  "미리보기 뒤에 다른 탭에서 바뀐 내용도 남겼습니다.": "Changes made in another tab after the preview were kept too.",
+  "브라우저 저장소에 보관됩니다. 기기를 옮기거나 브라우저 데이터를 지우기 전에 내보내 두세요. 연동 정보는 기본으로 빼고 내보내며, 불러올 때는 파일에 있어도 적용하지 않고 이 기기의 연동을 그대로 둡니다. 불러오기는 미리보기에서 확정해야 적용됩니다.":
+    "It's kept in your browser's storage. Export it before moving to another device or clearing browser data. Connection details are left out by default, and when importing they are never applied even if the file has them: this device keeps its own connection. An import only takes effect after you confirm the preview.",
+});

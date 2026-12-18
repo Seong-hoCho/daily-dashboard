@@ -140,11 +140,12 @@ const Store = {
         return r && r.value ? JSON.parse(r.value) : null;
       }
       const raw = localStorage.getItem(KEY);
-      return raw ? JSON.parse(raw) : null;
+      if (raw) lwSeen(raw);
+      return raw ? lwStrip(JSON.parse(raw)) : null;
     }catch(e){ return null; }
   },
-  /* 저장 성공 여부를 boolean으로 돌려준다 — 실패를 삼키지 않고 호출부(save())가
-     사용자에게 알릴 수 있도록 하기 위함(저장 공간 부족 등) */
+  /* window.storage(비동기 저장소)용 — 저장 성공 여부를 boolean으로 돌려준다.
+     localStorage에서는 아래 lwWrite()가 같은 일을 동기적으로 한다. */
   async save(obj){
     const raw = JSON.stringify(obj);
     try{
@@ -154,6 +155,134 @@ const Store = {
     }catch(e){ console.warn("저장 실패", e); return false; }
   }
 };
+
+/* ══ 이 기기 저장(localStorage) — 바로 쓰고, 같은 브라우저의 다른 탭과 합친다 ═══
+   2026-12-18 고침 (Codex 점검 P0-1·P0-2):
+   - 예전엔 260ms 뒤에 썼다 → 할 일을 넣고 바로 새로고침하면 사라졌다. 이제 확정 동작은 그 자리에서 쓴다.
+     글자를 치는 칸(회고·갈무리)만 잠깐 모았다 쓰고, 화면을 떠나거나(pagehide) 숨길 때 바로 쓴다.
+   - 예전엔 다른 탭이 저장하면 savedAt이 더 큰 쪽 '전체'를 골랐다 → 두 탭에서 동시에 넣은 할 일 중 하나가 사라졌다.
+     이제 쓰기 직전에 저장소를 다시 읽어, 다른 탭이 그 사이 썼으면 기존 syncMerge(세 쪽 비교)로 합친 뒤 쓴다.
+   - 합칠 때의 '공통 조상'을 정확히 찾으려고 저장 문자열에 _lw:{rev, parent}를 붙인다(이 탭이 무엇을 바탕으로 썼나).
+     _lw는 S에 들어가지 않고(읽을 때 떼어 냄) 원격 동기화로도 보내지 않는다. 예전 버전이 읽어도 모르는 칸이라 무시된다.
+   - 같은 칸을 두 탭이 동시에 고치면 나중에 쓰는 탭의 값이 남는다(항목 추가·삭제·다른 항목 수정은 모두 남는다). */
+const LW_LOCK = "dd-local-write";
+const LW_TAB = Math.random().toString(36).slice(2, 8);
+let lwBaseRaw = null;          /* 이 탭이 마지막으로 읽었거나 쓴 저장 문자열 */
+let lwDirty = false;           /* 아직 저장소에 쓰지 않은 변경이 있다 */
+let lwLockPending = false, lwFailed = false, lwRevN = 0;
+const lwHist = new Map();      /* rev → 저장 문자열(최근 몇 개) — 다른 탭 쓰기의 공통 조상을 찾는 데 쓴다 */
+const lwFlushers = [];         /* 모아 두었다 S에 넣는 입력(회고 등)을 당장 넣는 함수들 */
+function lwAsync(){ return !!(window.storage && window.storage.set); }
+function lwStrip(o){ if (o && typeof o === "object") delete o._lw; return o; }
+function lwMeta(raw){ try{ const o = JSON.parse(raw); return (o && o._lw) || null; }catch(e){ return null; } }
+/* 저장 문자열의 이름 — _lw.rev가 있으면 그것, 없으면(예전 버전이 쓴 것) 내용으로 만든 값 */
+function lwHash(str){
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36) + "-" + str.length;
+}
+/* _lw는 저장 문자열 맨 끝에 붙인다: {본문 …,"_lw":{rev,parent,h}} — h는 _lw를 뺀 본문의 해시.
+   예전 버전 탭은 읽은 _lw를 S에 그대로 넣었다가 다른 본문과 함께 다시 쓴다(새 rev를 안 만든다).
+   그래서 본문 해시가 h와 다르면 그 rev는 믿지 않고 내용으로 이름을 붙인다(2026-12-18 Codex 재검토). */
+function lwBody(raw){
+  const i = raw.lastIndexOf(',"_lw":');
+  return i > 0 ? raw.slice(0, i) + "}" : null;
+}
+function lwTrusted(raw, m){
+  if (!m || !m.rev || !m.h) return false;
+  const body = lwBody(raw);
+  return !!body && lwHash(body) === m.h;
+}
+function lwId(raw){
+  const m = lwMeta(raw);
+  if (lwTrusted(raw, m)) return m.rev;
+  return "h" + lwHash(raw);
+}
+function lwSeen(raw){
+  if (!raw) return;
+  lwBaseRaw = raw;
+  const id = lwId(raw);
+  lwHist.delete(id); lwHist.set(id, raw);
+  while (lwHist.size > 12) lwHist.delete(lwHist.keys().next().value);
+}
+/* 다른 탭이 쓴 문자열(theirs)과 이 탭 상태를 합친다. 공통 조상: theirs가 바탕으로 삼은 rev → 없으면 이 탭이 마지막으로 본 것 */
+function lwMergeFrom(theirsRaw){
+  let theirs; try{ theirs = JSON.parse(theirsRaw); }catch(e){ return false; }
+  if (!theirs || typeof theirs !== "object") return false;
+  const m = theirs._lw || {};
+  /* 새 버전이 쓴 것: 바탕(parent). 예전 버전 탭이 rev를 재사용해 쓴 것: 그 탭이 읽어 간 rev가 바탕이다 */
+  const ancRaw = (lwTrusted(theirsRaw, m) ? (m.parent && lwHist.get(m.parent)) : (m.rev && lwHist.get(m.rev))) || lwBaseRaw;
+  let anc; try{ anc = ancRaw ? lwStrip(JSON.parse(ancRaw)) : undefined; }catch(e){ anc = undefined; }
+  lwStrip(theirs);
+  const mine = Object.assign({}, S);
+  syncApply(syncMerge(anc, mine, theirs, true));
+  return !syncSame(S, theirs);   /* true = 이 탭에만 있는 변경이 남았다(다시 써야 한다) */
+}
+/* 동기 쓰기 — 다른 탭이 그 사이 썼으면 먼저 합친다. 성공하면 true */
+function lwWrite(){
+  if (lwAsync()) return false;
+  let cur = null;
+  try{ cur = localStorage.getItem(KEY); }catch(e){}
+  if (cur && cur !== lwBaseRaw){ lwMergeFrom(cur); lwSeen(cur); }
+  const rev = LW_TAB + "-" + (++lwRevN) + "-" + Date.now().toString(36);
+  lwStrip(S);
+  const body = JSON.stringify(S);
+  const meta = JSON.stringify({ rev:rev, parent: lwBaseRaw ? lwId(lwBaseRaw) : null, h: lwHash(body) });
+  const raw = body.slice(0, -1) + (body.length > 2 ? "," : "") + '"_lw":' + meta + "}";
+  try{ localStorage.setItem(KEY, raw); }
+  catch(e){
+    console.warn("저장 실패", e);
+    lwFailed = true; lwShowFail(true);
+    return false;
+  }
+  lwSeen(raw); lwDirty = false;
+  if (lwFailed){ lwFailed = false; lwShowFail(false); }
+  return true;
+}
+/* 쓰기 예약 — Web Locks가 있으면 탭끼리 줄을 세워 쓰고, 없으면 바로 쓴다 */
+function lwSchedule(){
+  lwDirty = true;
+  if (lwAsync()) return lwAsyncSave();
+  if (navigator.locks && navigator.locks.request){
+    if (lwLockPending) return;
+    lwLockPending = true;
+    navigator.locks.request(LW_LOCK, ()=>{ lwLockPending = false; if (lwDirty) lwWrite(); })
+      .catch(()=>{ lwLockPending = false; if (lwDirty) lwWrite(); });
+  } else lwWrite();
+}
+/* 지금 당장(동기) — 화면을 떠날 때·원격과 합친 직후. 모아 둔 입력도 먼저 S에 넣는다 */
+function lwFlushNow(){
+  lwFlushers.forEach(f=>{ try{ f(); }catch(e){} });
+  if (lwAsync()) return lwDirty ? lwAsyncSave() : true;
+  return lwDirty ? lwWrite() : true;
+}
+/* window.storage(비동기) — 이전 요청이 늦게 끝나 최신본을 덮지 않도록 한 줄로 세운다 */
+let lwAsyncChain = Promise.resolve();
+function lwAsyncSave(){
+  lwAsyncChain = lwAsyncChain.then(async ()=>{
+    if (!lwDirty) return;
+    lwDirty = false;
+    const ok = await Store.save(S);
+    if (!ok){ lwDirty = true; lwFailed = true; lwShowFail(true); }
+    else if (lwFailed){ lwFailed = false; lwShowFail(false); }
+  });
+  return lwAsyncChain;
+}
+function lwShowFail(on){
+  const el = document.getElementById("saveFail"); if (!el) return;
+  if (!on){ el.hidden = true; el.innerHTML = ""; return; }
+  el.innerHTML = '<div class="night-t"><b>'+esc(tx("이 기기에 저장 실패"))+'</b><span>'+
+    esc(tx("브라우저 저장 공간이 가득 찼을 수 있습니다. 바뀐 내용은 화면을 닫기 전까지 남아 있습니다."))+'</span></div>'+
+    '<button type="button" class="btn sm" id="saveRetry">'+esc(tx("다시 저장"))+'</button>';
+  el.hidden = false;
+}
+document.addEventListener("click", e=>{
+  if (!e.target.closest || !e.target.closest("#saveRetry")) return;
+  lwDirty = true;
+  if (lwFlushNow() === true && !lwFailed) toast(tx("저장했습니다."));
+});
+window.addEventListener("pagehide", ()=>{ lwFlushNow(); });
+document.addEventListener("visibilitychange", ()=>{ if (document.visibilityState === "hidden") lwFlushNow(); });
 
 const DEFAULTS = {
   theme:"system", logSessions:false, duration:60,
@@ -172,7 +301,7 @@ let S = { version:5, savedAt:0, settings:Object.assign({},DEFAULTS),
   deadlines:[], todos:[], subjects:[], sessions:[], plans:[], habits:[],
   sleep:{}, journal:{}, wrap:{}, reviews:[], routine:[], applications:[], dayPlan:{}, workout:{},
   dismissedPlans:[] /* 삭제한 계획의 {subject,goal} — 추천 계획 불러오기가 되살리지 않도록 기억 */ };
-let scope = "today", saveTimer = null, remoteSaveTimer = null, remoteSyncing = false;
+let scope = "today", remoteSaveTimer = null, remoteSyncing = false;
 /* 마지막으로 확인한 "원격에 실제로 저장된" savedAt — 다른 기기가 그 이후에
    먼저 저장했다면 이번 기기의 전체 상태로 덮어쓰지 않기 위한 기준값 */
 let lastKnownRemoteSavedAt = 0;
@@ -183,11 +312,8 @@ let remoteBaseline = false;
 let vaultTasks = [], vaultAt = null, vaultBase = null, vaultErr = null;
 function save(){
   S.savedAt = Date.now();
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async ()=>{
-    const ok = await Store.save(S);
-    if (!ok) toast(tx("저장에 실패했습니다 — 브라우저 저장 공간이 가득 찼을 수 있습니다."));
-  }, 260);
+  noteEmptyIntent();
+  lwSchedule();
   if (S.settings.scriptUrl){
     clearTimeout(remoteSaveTimer);
     remoteSaveTimer = setTimeout(pushRemoteState, 4000);
@@ -258,64 +384,165 @@ function setSyncStatus(text){
   const el = document.getElementById("syncStatus");
   if (el) el.textContent = text;
 }
-/* 로컬에 실제로 저장된 내용이 하나도 없으면 true — 이럴 땐 절대 원격을 덮어쓰지 않는다 */
-function isEmptyState(){
-  return S.todos.length===0 && S.sessions.length===0 && S.plans.length===0 &&
-    S.subjects.length===0 && S.habits.length===0 && S.deadlines.length===0 &&
-    S.reviews.length===0 && !Object.keys(S.journal||{}).length && !Object.keys(S.wrap||{}).length &&
-    !Object.keys(S.sleep||{}).length && (S.routine||[]).length===0 &&
-    (S.applications||[]).length===0;
+/* 로컬에 실제로 저장된 내용이 하나도 없으면 true — 이럴 땐 절대 원격을 덮어쓰지 않는다.
+   기록 종류마다 '의미 있는 값이 있나'를 따로 본다(2026-12-18: 운동·날짜별 계획만 있는 기기를 빈 기기로 오판하던 것 고침).
+   빈 배열·빈 객체로 초기화만 된 칸은 데이터로 세지 않는다. 새 기록 종류를 S에 더하면 여기에도 한 줄 더한다. */
+const HAS_DATA = {
+  todos: v=>(v||[]).length>0, sessions: v=>(v||[]).length>0, plans: v=>(v||[]).length>0,
+  subjects: v=>(v||[]).length>0, habits: v=>(v||[]).length>0, deadlines: v=>(v||[]).length>0,
+  reviews: v=>(v||[]).length>0, routine: v=>(v||[]).length>0, applications: v=>(v||[]).length>0,
+  dismissedPlans: v=>(v||[]).length>0,
+  journal: v=>Object.keys(v||{}).length>0, wrap: v=>Object.keys(v||{}).length>0, sleep: v=>Object.keys(v||{}).length>0,
+  dayPlan: v=>Object.values(v||{}).some(day=>day && typeof day === "object" && Object.keys(day).length>0),
+  workout: v=>{
+    const w = v || {};
+    if ((w.exercises||[]).length || w.habitId) return true;
+    return Object.values(w.log||{}).some(r=>!!r && (String(r.note||"").trim() || r.test || Object.keys(r.sets||{}).length));
+  }
+};
+function isEmptyState(st){
+  st = st || S;
+  return !Object.keys(HAS_DATA).some(k=>HAS_DATA[k](st[k]));
 }
-async function pushRemoteState(){
-  if (!S.settings.scriptUrl || remoteSyncing) return;
-  if (isEmptyState()){
-    setSyncStatus(tx("동기화 보류 · 로컬에 데이터 없음"));
-    return;
-  }
-  remoteSyncing = true;
-  /* 이 상태는 통째로 원격을 덮어쓰는 구조라 필드 단위 병합이 불가능하다.
-     push 직전에 원격을 한 번 더 확인해, 다른 기기가 이 기기의 마지막
-     동기화 이후 먼저 저장했다면(=lastKnownRemoteSavedAt보다 최신) 자동으로
-     덮어쓰지 않고 사용자에게 알린다 — 조용한 데이터 손실보다는
-     "건너뛰고 알리는" 쪽을 택한다. */
-  const check = await pullRemoteState();
-  if (!check.ok){
-    remoteSyncing = false;
-    setSyncStatus(tx("동기화 실패 · 나중에 다시 시도"));
-    return;
-  }
-  /* 부팅 때 원격을 못 읽어 기준값이 0인 채로 남은 경우 — 이 상태로 비교하면
-     원격이 항상 "더 최신"으로 보여 자동 저장이 영원히 보류된다.
-     원래 경로(initialSync)로 넘겨 최신 쪽을 고르게 한다. */
-  if (!remoteBaseline && check.state){
-    remoteSyncing = false;
-    return initialSync({silent:true, render:true});
-  }
-  if (check.state && (check.state.savedAt||0) > lastKnownRemoteSavedAt){
-    /* 기준본이 있으면 두 기기의 변경을 항목 단위로 합친 뒤 올린다 */
+/* 지금 비어 있는 것이 '사용자가 지운 결과'인가 — 그러면 원격에도 전파해야 한다(2026-12-18 추가 P0).
+   예전엔 savedAt을 기준본과 비교했는데, 기기마다 시계가 달라(느린 기기) 지운 것이 막혔다(Codex 재검토).
+   이제 '삭제 의도'를 따로 남긴다: save()가 데이터 있던 상태 → 빈 상태로 바꿀 때만 dd-empty-intent를 적는다.
+   설정만 바꾸거나, 시작할 때 이미 비어 있던(저장 데이터가 날아간) 기기는 의도가 생기지 않아 계속 보호된다.
+   의도는 빈 상태를 원격에 올리는 데 성공하거나, 다시 데이터가 생기면 지운다. 탭끼리 공유되고 새로고침해도 남는다. */
+const EMPTY_INTENT = "dd-empty-intent";
+let lwPrevNonEmpty = null;    /* 마지막으로 본 S에 데이터가 있었나(부팅·합치기·저장 때 갱신) */
+function emptyIntent(){ try{ return !!localStorage.getItem(EMPTY_INTENT); }catch(e){ return false; } }
+function clearEmptyIntent(){ try{ localStorage.removeItem(EMPTY_INTENT); }catch(e){} }
+function noteEmptyIntent(){
+  const empty = isEmptyState();
+  if (!empty){ if (lwPrevNonEmpty === false && emptyIntent()) clearEmptyIntent(); lwPrevNonEmpty = true; return; }
+  if (lwPrevNonEmpty === true){
     const base = syncBaseLoad();
-    if (base){
-      syncApply(syncMerge(base, S, check.state, (S.savedAt||0) > (check.state.savedAt||0)));
+    if (base && !isEmptyState(base)) try{ localStorage.setItem(EMPTY_INTENT, JSON.stringify({ at:Date.now() })); }catch(e){}
+    /* 기준본은 비었지만 첫 기록을 올리는 중이었다(Codex 3차) — 그 전송이 서버에 닿으면 이 삭제도 올려야 한다.
+       보낸 스냅숏의 지문을 남겨, 응답이 끊기거나 새로고침해도 서버가 '내가 보낸 그대로'일 때만 기준본으로 삼는다 */
+    else {
+      /* 보내는 중인 것이 이 탭이 아니라 같은 브라우저의 다른 탭일 수도 있다 — 그 탭이 남긴 지문을 쓴다 */
+      const sent = (remoteInflight && !isEmptyState(remoteInflight)) ? sentPrint(remoteInflight) : sharedInflight();
+      if (sent) try{ localStorage.setItem(EMPTY_INTENT, JSON.stringify({ at:Date.now(), sent:sent })); }catch(e){}
+    }
+  }
+  lwPrevNonEmpty = false;
+}
+function sentPrint(st){ return lwHash(syncCanon(st)); }
+/* 탭끼리 보이는 '보내는 중' 표시 — 데이터가 있는 스냅숏일 때만 지문을 남긴다(2분 넘은 것은 끊긴 탭의 흔적으로 본다) */
+const SYNC_INFLIGHT = "dd-sync-inflight";
+function sharedInflight(){
+  try{ const o = JSON.parse(localStorage.getItem(SYNC_INFLIGHT) || "null"); return (o && o.sent && Date.now() - (o.at||0) < 120000) ? o.sent : null; }catch(e){ return null; }
+}
+/* 기준본이 비어 있고 서버가 '이 기기가 보낸 스냅숏 그대로'라면 그것을 기준본으로 받아들인다(다른 기기 데이터면 그대로 보호) */
+function adoptSentBase(remote){
+  if (!remote || !isEmptyState()) return false;
+  const base = syncBaseLoad(); if (base && !isEmptyState(base)) return false;
+  let it = null; try{ it = JSON.parse(localStorage.getItem(EMPTY_INTENT) || "null"); }catch(e){}
+  if (!it || !it.sent || sentPrint(remote) !== it.sent) return false;
+  syncBaseSave(remote); lastKnownRemoteSavedAt = remote.savedAt||0;
+  return true;
+}
+function isIntentionalEmpty(base){
+  if (!isEmptyState() || !emptyIntent()) return false;
+  if (base === undefined) base = syncBaseLoad();
+  return !!base && !isEmptyState(base);
+}
+/* 원격에 보낼 상태 — 보내는 순간의 모습을 고정한다(응답을 기다리는 동안 S가 바뀌어도 기준본은 보낸 그대로) */
+function remoteSnapshot(){
+  const raw = JSON.stringify(S);
+  return { raw: raw, state: JSON.parse(raw) };
+}
+let remotePushAgain = false;
+let remoteInflight = null;   /* 지금 서버로 가는 중인 스냅숏(응답 전) */
+/* 반환: "ok" 올림 | "merged" 다른 기기 변경과 합쳐 올림 | "queued" 올리는 중이라 끝난 뒤 다시 올림
+         "empty" 빈 기기라 보류 | "conflict" 기준본이 없어 보류 | "fail" 실패 | "off" 브리지 없음 */
+async function pushRemoteState(){
+  if (!S.settings.scriptUrl) return "off";
+  /* 예전엔 올리는 중이면 그냥 돌아가 그 사이의 마지막 변경이 빠졌다 → 끝난 뒤 한 번 더 올린다 */
+  if (remoteSyncing){ remotePushAgain = true; return "queued"; }
+  /* 빈 기기 보호 — 단, 기준본 이후 이 기기에서 지워서 비었다면 그 삭제는 올린다 */
+  if (isEmptyState() && !isIntentionalEmpty() && !emptyIntent()){
+    setSyncStatus(tx("동기화 보류 · 로컬에 데이터 없음"));
+    return "empty";
+  }
+  remoteSyncing = true; remotePushAgain = false;
+  let result = "fail";
+  try{
+    /* 이 상태는 통째로 원격을 덮어쓰는 구조라, push 직전에 원격을 한 번 더 확인해
+       다른 기기가 먼저 저장했다면(=lastKnownRemoteSavedAt보다 최신) 기준본으로 항목 단위로 합친 뒤 올린다. */
+    const check = await pullRemoteState();
+    if (!check.ok){
+      setSyncStatus(tx("동기화 실패 · 나중에 다시 시도"));
+      return (result = "fail");
+    }
+    /* 부팅 때 원격을 못 읽어 기준값이 0인 채로 남은 경우 → 원래 경로(initialSync)로 넘겨 최신 쪽을 고르게 한다 */
+    if (!remoteBaseline && check.state){
+      remoteSyncing = false;
+      return (result = await initialSync({silent:true, render:true}));
+    }
+    /* 삭제 의도는 있는데 기준본이 비었다 — 서버가 이 기기가 보낸 그대로일 때만 삭제를 올린다 */
+    if (isEmptyState() && !isIntentionalEmpty()){
+      adoptSentBase(check.state);
+      if (!isIntentionalEmpty()){
+        setSyncStatus(tx("동기화 보류 · 로컬에 데이터 없음"));
+        return (result = "empty");
+      }
+    }
+    let merged = false;
+    /* 원격이 바뀌었나 — 기준본이 있으면 내용으로 본다. 저장 시각만 보면 다른 기기의 시계가 느릴 때
+       (원격 savedAt이 같거나 과거) 그 기기가 더한 항목을 덮어썼다(2026-12-18 Codex 재검토) */
+    const base = syncBaseLoad();
+    const remoteMoved = !!check.state && (base ? !syncSame(check.state, base) : (check.state.savedAt||0) > lastKnownRemoteSavedAt);
+    if (remoteMoved){
+      if (!base){
+        setSyncStatus(tx("다른 기기의 변경 감지 · 자동 저장 보류"));
+        toast(tx("다른 기기에서 더 최근에 저장한 내용이 있어 자동 동기화를 건너뛰었습니다. 설정에서 '지금 동기화'를 눌러 확인해 주세요."));
+        return (result = "conflict");
+      }
+      lwStrip(check.state);
+      syncApply(syncMerge(base, Object.assign({}, S), check.state, (S.savedAt||0) > (check.state.savedAt||0)));
       S.savedAt = Date.now();
-      await Store.save(S);
+      persistNow();
       lastKnownRemoteSavedAt = check.state.savedAt||0;
       renderAll();
-      const merged = await stateRequest({ action:"saveState", data:JSON.stringify(S) });
-      remoteSyncing = false;
-      if (merged){ lastKnownRemoteSavedAt = S.savedAt; syncBaseSave(S); }
-      setSyncStatus(merged ? tx("다른 기기 변경과 합침 · {hm}",{hm:hm(new Date())}) : tx("동기화 실패"));
-      return;
+      merged = true;
     }
-    remoteSyncing = false;
-    setSyncStatus(tx("다른 기기의 변경 감지 · 자동 저장 보류"));
-    toast(tx("다른 기기에서 더 최근에 저장한 내용이 있어 자동 동기화를 건너뛰었습니다. 설정에서 '지금 동기화'를 눌러 확인해 주세요."));
-    return;
+    const snap = remoteSnapshot();
+    remoteInflight = snap.state;
+    const sentId = isEmptyState(snap.state) ? null : sentPrint(snap.state);
+    if (sentId) try{ localStorage.setItem(SYNC_INFLIGHT, JSON.stringify({ sent:sentId, at:Date.now() })); }catch(e){}
+    let res;
+    try{ res = await stateRequest({ action:"saveState", data:snap.raw }); }
+    finally{ if (sentId) try{ const o = JSON.parse(localStorage.getItem(SYNC_INFLIGHT) || "null"); if (o && o.sent === sentId) localStorage.removeItem(SYNC_INFLIGHT); }catch(e){} }
+    remoteInflight = null;
+    if (res){
+      /* 서버가 받은 것(보낸 스냅숏)만 기준본으로 — 응답을 기다리는 동안 생긴 변경은 다음 전송에서 */
+      lastKnownRemoteSavedAt = snap.state.savedAt||0;
+      syncBaseSave(snap.state);
+      if (isEmptyState(snap.state)) clearEmptyIntent();   /* 지운 것을 올렸다 */
+      setSyncStatus(merged ? tx("다른 기기 변경과 합침 · {hm}",{hm:hm(new Date())}) : tx("동기화됨 · {hm}",{hm:hm(new Date())}));
+      return (result = merged ? "merged" : "ok");
+    }
+    setSyncStatus(tx("동기화 실패"));
+    return (result = "fail");
+  }finally{
+    remoteInflight = null;
+    if (remoteSyncing){
+      remoteSyncing = false;
+      /* 보내는 동안 바뀐 것이 있으면 한 번 더 — 실패했을 땐 되풀이하지 않는다(다음 저장·화면 복귀 때 다시) */
+      const again = remotePushAgain || (S.savedAt||0) > lastKnownRemoteSavedAt;
+      remotePushAgain = false;
+      if ((result === "ok" || result === "merged") && again){
+        clearTimeout(remoteSaveTimer);
+        remoteSaveTimer = setTimeout(pushRemoteState, 300);
+      }
+    }
   }
-  const res = await stateRequest({ action:"saveState", data:JSON.stringify(S) });
-  remoteSyncing = false;
-  if (res){ lastKnownRemoteSavedAt = S.savedAt; syncBaseSave(S); }
-  setSyncStatus(res ? tx("동기화됨 · {hm}",{hm:hm(new Date())}) : tx("동기화 실패"));
 }
+/* 원격과 맞춘 직후처럼 '지금 바로' 이 기기에 써야 할 때 */
+function persistNow(){ lwDirty = true; return lwFlushNow(); }
 
 /* ══ 두 기기 변경 합치기 ══════════════════════════════
    예전에는 저장 시각(savedAt)만 비교해 상태 전체를 한쪽으로 덮었다. 그러면 이 기기에서
@@ -372,6 +599,10 @@ function syncApply(st){
   S.settings = Object.assign({}, DEFAULTS, S.settings||{});
   S.sleep = S.sleep||{}; S.journal = S.journal||{}; S.wrap = S.wrap||{}; S.reviews = S.reviews||[];
   S.routine = S.routine||[]; S.applications = S.applications||[];
+  S.dayPlan = S.dayPlan||{}; S.workout = S.workout||{}; S.dismissedPlans = S.dismissedPlans||[];
+  lwStrip(S);
+  lwPrevNonEmpty = !isEmptyState();
+  if (lwPrevNonEmpty && emptyIntent()) clearEmptyIntent();
 }
 /* 반환: {ok:true, state:{...}|null} 요청 성공(원격에 아직 데이터가 없으면 state:null),
          {ok:false} 요청 자체가 실패 — 이땐 아무 것도 건드리면 안 된다 */
@@ -379,15 +610,17 @@ async function pullRemoteState(){
   const res = await stateRequest({ action:"loadState" });
   if (!res) return { ok:false };
   if (!res.data) return { ok:true, state:null };
-  try{ return { ok:true, state:JSON.parse(res.data) }; }
+  try{ return { ok:true, state:lwStrip(JSON.parse(res.data)) }; }
   catch(e){ return { ok:false }; } /* 손상된 데이터는 실패로 취급 — 안전하게 아무 것도 안 함 */
 }
-/* 원격이 더 최신이면 채택하고, 아니면 현재 상태를 원격에 반영한다 */
+/* 원격이 더 최신이면 채택하고, 아니면 현재 상태를 원격에 반영한다.
+   반환: "pulled" 원격을 받음 | "same" 이미 같음 | "nodata" 양쪽 다 없음 | pushRemoteState의 결과("ok"·"merged"·"fail" 등)
+   | "fail" 원격을 못 읽음. 안내(토스트)는 올리기가 실제로 끝난 뒤의 결과로 한다(2026-12-18 고침). */
 async function initialSync(opts){
   opts = opts || {};
   if (!S.settings.scriptUrl){
     if (!opts.silent) toast(tx("설정에서 웹 앱 URL을 먼저 입력해 주세요."));
-    return;
+    return "off";
   }
   setSyncStatus(tx("동기화 확인 중…"));
   const pull = await pullRemoteState();
@@ -395,69 +628,76 @@ async function initialSync(opts){
   if (!pull.ok){
     setSyncStatus(tx("연결 실패 · 기존 데이터 유지"));
     if (!opts.silent) toast(tx("동기화 서버에 연결하지 못했습니다. 기존 데이터는 그대로 있습니다."));
-    return; /* 원격을 못 읽었으니 절대로 push하지 않는다 */
+    return "fail"; /* 원격을 못 읽었으니 절대로 push하지 않는다 */
   }
 
   remoteBaseline = true;
   const remote = pull.state; /* null이면 원격에 아직 데이터가 없다는 뜻(정상) */
-  const hasLocalData = !isEmptyState();
+  adoptSentBase(remote);   /* 첫 전송 중 지우고 새로고침한 경우 */
   const base = syncBaseLoad();
+  /* 지워서 빈 상태는 '데이터가 있다'로 본다 — 그래야 아래 기준본 비교가 삭제를 올리고, 원격 채택으로 되살아나지 않는다 */
+  const hasLocalData = !isEmptyState() || isIntentionalEmpty(base);
+  /* 올리기 결과에 맞춰 안내한다 — 끝나기 전에 '올렸습니다'라고 하지 않는다 */
+  const pushAndTell = async (okMsg)=>{
+    const r = await pushRemoteState();
+    if (!opts.silent){
+      if (r === "ok" || r === "merged") toast(okMsg);
+      else if (r === "queued") toast(tx("동기화 중입니다. 끝나면 다시 올립니다."));
+      else if (r === "fail") toast(tx("동기화 서버에 올리지 못했습니다. 이 기기의 데이터는 그대로 있습니다."));
+    }
+    return r;
+  };
 
   /* 기준본이 있으면 저장 시각이 아니라 '어느 쪽이 바뀌었나'로 고른다 */
   if (remote && base && hasLocalData){
     const localChanged = !syncSame(S, base), remoteChanged = !syncSame(remote, base);
     if (localChanged && remoteChanged){
-      syncApply(syncMerge(base, S, remote, (S.savedAt||0) > (remote.savedAt||0)));
+      syncApply(syncMerge(base, Object.assign({}, S), remote, (S.savedAt||0) > (remote.savedAt||0)));
       S.savedAt = Date.now();
       lastKnownRemoteSavedAt = remote.savedAt||0;
-      await Store.save(S);
+      persistNow();
       setSyncStatus(tx("다른 기기 변경과 합침 · {hm}",{hm:hm(new Date())}));
       if (opts.render){ applyTheme(); renderModeLabel(); renderAll(); }
-      if (!opts.silent) toast(tx("이 기기와 다른 기기에서 바꾼 내용을 합쳤습니다."));
-      pushRemoteState();
-      return;
+      return pushAndTell(tx("이 기기와 다른 기기에서 바꾼 내용을 합쳤습니다."));
     }
     if (!localChanged && !remoteChanged){
       lastKnownRemoteSavedAt = remote.savedAt||0;
       setSyncStatus(tx("최신 상태 · {hm}",{hm:hm(new Date())}));
       if (!opts.silent) toast(tx("이미 최신 상태입니다."));
-      return;
+      return "same";
     }
     if (localChanged){
       lastKnownRemoteSavedAt = remote.savedAt||0;
       setSyncStatus(tx("동기화 중…"));
-      pushRemoteState();
-      if (!opts.silent) toast(tx("이 기기에서 바꾼 내용을 올렸습니다."));
-      return;
+      return pushAndTell(tx("이 기기에서 바꾼 내용을 올렸습니다."));
     }
     /* 원격만 바뀜 → 아래의 '원격 채택'으로 */
     remote.savedAt = Math.max(remote.savedAt||0, (S.savedAt||0) + 1);
   }
 
   if (remote && (remote.savedAt||0) > (S.savedAt||0)){
-    S = Object.assign(S, remote);
-    S.settings = Object.assign({}, DEFAULTS, S.settings||{});
-    S.sleep = S.sleep||{}; S.journal = S.journal||{}; S.wrap = S.wrap||{}; S.reviews = S.reviews||[];
-    S.routine = S.routine||[];
+    syncApply(remote);
     lastKnownRemoteSavedAt = S.savedAt;
-    await Store.save(S);
-    syncBaseSave(S);
+    persistNow();
+    syncBaseSave(JSON.parse(JSON.stringify(S)));
     setSyncStatus(tx("다른 기기의 데이터를 받음 · {hm}",{hm:hm(new Date())}));
     if (opts.render){ applyTheme(); renderModeLabel(); renderAll(); }
     if (!opts.silent) toast(tx("다른 기기에서 저장한 최신 데이터를 받았습니다."));
+    return "pulled";
   } else if (remote){
     lastKnownRemoteSavedAt = remote.savedAt||0;
     if (!base && syncSame(S, remote)) syncBaseSave(remote);
     setSyncStatus(tx("최신 상태 · {hm}",{hm:hm(new Date())}));
-    if (!opts.silent) toast(tx("이미 최신 상태입니다."));
     /* 같으면 올릴 것이 없다 — 앱 복귀 때마다 29KB를 다시 쓰지 않도록 */
-    if (hasLocalData && (S.savedAt||0) > (remote.savedAt||0)) pushRemoteState();
+    if (hasLocalData && (S.savedAt||0) > (remote.savedAt||0)) return pushAndTell(tx("이 기기에서 바꾼 내용을 올렸습니다."));
+    if (!opts.silent) toast(tx("이미 최신 상태입니다."));
+    return "same";
   } else if (hasLocalData){
     setSyncStatus(tx("첫 동기화 진행 중…"));
-    pushRemoteState();
-    if (!opts.silent) toast(tx("이 기기의 데이터를 동기화 서버에 처음 등록했습니다."));
+    return pushAndTell(tx("이 기기의 데이터를 동기화 서버에 처음 등록했습니다."));
   } else {
     setSyncStatus(tx("동기화할 데이터 없음"));
+    return "nodata";
   }
 }
 
@@ -944,17 +1184,24 @@ function updateJournalStats(){
   const total = Object.keys(S.journal).filter(k=>(S.journal[k]||"").trim()).length;
   document.getElementById("jrStreak").textContent = tx("연속 {streak}일 · 전체 {total}개",{streak:streak,total:total});
 }
+/* 회고 입력은 700ms 모았다 넣는다 — 그 사이 화면을 떠나면 lwFlushers가 바로 넣는다 */
+let jrPendingD = null;
+function jrFlush(){
+  if (!jrTimer) return;
+  clearTimeout(jrTimer); jrTimer = null;
+  const ta = document.getElementById("journal"), d = jrPendingD || today();
+  if (ta.value.trim()) S.journal[d] = ta.value;
+  else delete S.journal[d];
+  save();
+  document.getElementById("jrSaved").textContent = tx("저장됨");
+  updateJournalStats(); renderClosing(); renderCalendar();
+}
+lwFlushers.push(jrFlush);
 document.getElementById("journal").addEventListener("input", ()=>{
   const ta = document.getElementById("journal");
-  const d = ta.dataset.d || today();
+  jrPendingD = ta.dataset.d || today();
   clearTimeout(jrTimer);
-  jrTimer = setTimeout(()=>{
-    if (ta.value.trim()) S.journal[d] = ta.value;
-    else delete S.journal[d];
-    save();
-    document.getElementById("jrSaved").textContent = tx("저장됨");
-    updateJournalStats(); renderClosing(); renderCalendar();
-  }, 700);
+  jrTimer = setTimeout(jrFlush, 700);
 });
 document.getElementById("jrToday").addEventListener("click", ()=>{
   selectedDate = today();
@@ -1023,6 +1270,7 @@ function gmFlush(id, k){
     gmTimers[id] = setTimeout(()=>gmFlush(id,k), 700);
   });
   el.addEventListener("blur", ()=>{ if (gmTimers[id]) gmFlush(id,k); });
+  lwFlushers.push(()=>{ if (gmTimers[id]) gmFlush(id,k); });
 });
 document.getElementById("gmKeep").addEventListener("click", e=>{
   const b = e.target.closest("button[data-keep]"); if(!b) return;
@@ -2257,10 +2505,31 @@ async function todoListClick(e){
 }
 document.getElementById("todoList").addEventListener("click", todoListClick);
 document.getElementById("doneTodoList").addEventListener("click", todoListClick);
-document.querySelectorAll(".tab").forEach(tab=>tab.addEventListener("click", ()=>{
+/* 할 일 목록의 범위 탭(오늘·내일·이번 주…)을 바꾼다 — 탭 클릭과 '하루 닫기'가 함께 쓴다 */
+function setTodoScope(sc){
+  const tab = document.querySelector('.tab[data-scope="'+sc+'"]'); if (!tab) return;
   document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));
-  tab.classList.add("on"); scope = tab.dataset.scope; renderTodos(); renderVaultTasks(); renderCalToday();
+  tab.classList.add("on"); scope = sc; renderTodos(); renderVaultTasks(); renderCalToday();
+}
+let todoDueAuto = null;   /* 하루 닫기가 자동으로 맞춘 날짜 — '오늘' 탭으로 돌아가면 오늘로 되돌린다 */
+document.querySelectorAll(".tab").forEach(tab=>tab.addEventListener("click", ()=>{
+  setTodoScope(tab.dataset.scope);
+  const dueEl = document.getElementById("todoDue");
+  if (tab.dataset.scope === "today" && todoDueAuto && dueEl.value === todoDueAuto && !editingVault) dueEl.value = today();
+  todoDueAuto = null;
 }));
+/* 입력 날짜를 내일로 — '내일' 버튼과 하루 닫기가 함께 쓴다 */
+function todoDueTomorrow(){ document.getElementById("todoDue").value = addDays(today(),1); }
+/* 하루 닫기 '내일 할 일 3~5개' — 볼트 할 일을 고치는 중이면 그 날짜를 조용히 바꾸지 않는다.
+   입력 칸에 이미 다른 날짜를 골라 둔 초안이 있으면 그것도 그대로 둔다. 연속으로 넣어도 날짜는 유지된다(clearForm은 날짜를 안 지운다) */
+function todoPlanTomorrow(){
+  setTodoScope("tomorrow");
+  if (editingVault) return;
+  const due = document.getElementById("todoDue").value, draft = document.getElementById("todoText").value.trim();
+  if (draft && due && due !== today()) return;
+  todoDueTomorrow();
+  todoDueAuto = document.getElementById("todoDue").value;
+}
 document.getElementById("vaultMore").addEventListener("click", e=>{
   if (!e.target.closest('[data-act="vall"]')) return;
   const all = document.querySelector('.tab[data-scope="all"]'); if (all) all.click();
@@ -2392,7 +2661,7 @@ document.getElementById("todoWhere").addEventListener("click", e=>{
 });
 TODO_COMPOSER.forEach(el=>{ if (el) el.addEventListener("focusout", todoComposeMaybeClose); });
 document.getElementById("todoTomorrow").addEventListener("click", ()=>{
-  document.getElementById("todoDue").value = addDays(today(),1);
+  todoDueTomorrow();
   document.getElementById("todoText").focus();
 });
 
@@ -4773,7 +5042,7 @@ function closingSteps(){
       go:"cardJournal", focus:"journal" },
     { n:"03", t:tx("내일 할 일 3~5개"), ok: tomorrow>=3,
       s: tomorrow ? tx("내일 {tomorrow}개",{tomorrow:tomorrow}) : tx("아직 없음"),
-      go:"cardTodo", focus:"todoText" },
+      go:"cardTodo", focus:"todoText", intent:"planTomorrow" },
     { n:"04", t:tx("갈무리 두 줄"), ok: gmDone(t),
       s: gmDone(t) ? tx("남길 곳 · {v}",{v:GM_KEEP[gmEntry(t).keep||"none"]})
          : (gmEntry(t).miss||"").trim() ? tx("'다음엔'이 비어 있음") : tx("비어 있음"),
@@ -4793,7 +5062,7 @@ function renderClosing(){
       '<span class="cn">'+x.n+(x.ok?" ✓":"")+'</span>'+
       '<span class="ct">'+esc(x.t)+'</span>'+
       '<span class="cs" title="'+esc(x.s)+'">'+esc(x.s)+'</span>'+
-      '<button class="cgo" data-go="'+x.go+'"'+(x.focus?' data-focus="'+x.focus+'"':'')+'>'+
+      '<button class="cgo" data-go="'+x.go+'"'+(x.focus?' data-focus="'+x.focus+'"':'')+(x.intent?' data-intent="'+x.intent+'"':'')+'>'+
         (x.ok?tx("확인"):tx("하러 가기"))+'</button>'+
     '</div>').join("");
   renderNight();   /* 단계가 바뀌면 밤 알림도 함께 */
@@ -4810,6 +5079,8 @@ function goCard(id, focusId){
 }
 document.getElementById("closeGrid").addEventListener("click", e=>{
   const btn = e.target.closest("button[data-go]"); if(!btn) return;
+  /* '내일 할 일' 단계 — 날짜를 내일로 맞추고 '내일' 목록을 연 채로 보낸다(2026-12-18: 예전엔 오늘 날짜로 들어가 단계가 안 채워졌다) */
+  if (btn.dataset.intent === "planTomorrow") todoPlanTomorrow();
   goCard(btn.dataset.go, btn.dataset.focus);
 });
 /* 머리말의 '할 일 · 오늘 몫 · 하루 닫기' 칸을 누르면 그 카드로 간다 */
@@ -5902,6 +6173,9 @@ document.getElementById("btnOnbAgain").addEventListener("click", async ()=>{
 (async function boot(){
   const loaded = await Store.load();
   if (loaded) S = Object.assign(S, loaded);
+  S.dismissedPlans = S.dismissedPlans||[];
+  lwStrip(S);
+  lwPrevNonEmpty = !isEmptyState();
   S.settings = Object.assign({}, DEFAULTS, S.settings||{});
   S.sleep = S.sleep||{}; S.journal = S.journal||{}; S.wrap = S.wrap||{}; S.reviews = S.reviews||[];
   S.routine = S.routine||[];
@@ -5962,17 +6236,15 @@ document.getElementById("btnOnbAgain").addEventListener("click", async ()=>{
     if (document.visibilityState === "visible") refreshRemote("resume");
   });
   window.addEventListener("online", ()=>{ lastRefresh = 0; refreshRemote("resume"); });
-  /* 같은 브라우저의 다른 탭이 저장소를 바꾸면 따라간다. 더 최신(savedAt)일 때만 채택한다 —
-     이 탭에서 방금 고친 내용이 더 최신이면 그대로 둔다. */
+  /* 같은 브라우저의 다른 탭이 저장소를 바꾸면 합친다(2026-12-18 고침 — 예전엔 savedAt이 큰 쪽 전체를 골라
+     동시에 넣은 할 일 하나가 사라졌다). 이 탭에만 있는 변경이 남으면 다시 쓰고, 없으면 받기만 한다(되쓰기 반복 없음).
+     다른 탭의 저장은 원격에 올라갔다는 뜻이 아니므로 lastKnownRemoteSavedAt은 건드리지 않는다. */
   window.addEventListener("storage", e=>{
-    if (e.key !== KEY || !e.newValue) return;
-    let next; try{ next = JSON.parse(e.newValue); }catch(err){ return; }
-    if (!next || (next.savedAt||0) <= (S.savedAt||0)) return;
-    S = Object.assign(S, next);
-    S.settings = Object.assign({}, DEFAULTS, S.settings||{});
-    S.sleep = S.sleep||{}; S.journal = S.journal||{}; S.wrap = S.wrap||{}; S.reviews = S.reviews||[];
-    S.routine = S.routine||[]; S.applications = S.applications||[];
-    lastKnownRemoteSavedAt = Math.max(lastKnownRemoteSavedAt, S.savedAt||0);
+    if (e.key !== KEY || !e.newValue || e.newValue === lwBaseRaw || lwAsync()) return;
+    lwFlushers.forEach(f=>{ try{ f(); }catch(err){} });
+    const mineLeft = lwMergeFrom(e.newValue);
+    lwSeen(e.newValue);
+    if (mineLeft || lwDirty){ S.savedAt = Math.max(Date.now(), (S.savedAt||0) + 1); lwSchedule(); }
     renderAll();
   });
   setInterval(()=>{

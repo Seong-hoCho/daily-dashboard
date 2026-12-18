@@ -1841,3 +1841,18 @@ Object.assign(I18N_DICT.en, {
   "<b>날짜별 계획</b> — 주간-틀.md '날짜별 블록' 표에 그 날짜 행이 있으면 그날은 매주 표 대신 그 행들을 쓴다(위에 '날짜별 계획' 표시). Claude가 시험 주 같은 계획을 여기에 적고, 블록 고치기 창의 '이 날만'으로 고친 시각·이름·메모도 여기에 적힌다. '이 날을 매주로 되돌리기'로 그날 행을 지운다":
     "<b>Dated plan</b> — if the “Dated blocks” table in weekly-template.md has rows for a date, that day uses those rows instead of the weekly table (marked “Dated plan” at the top). Claude writes plans such as exam weeks there, and times, names and notes you change with “This day only” in the edit sheet are written there too. “Back to weekly for this day” removes that day's rows.",
 });
+/* 2026-12-18 저장·동기화 안정화 (Codex 점검 P0) */
+Object.assign(I18N_DICT.en, {
+  "이 기기에 저장 실패":
+    "Couldn't save on this device",
+  "브라우저 저장 공간이 가득 찼을 수 있습니다. 바뀐 내용은 화면을 닫기 전까지 남아 있습니다.":
+    "Your browser's storage may be full. Your changes stay here until you close this page.",
+  "다시 저장":
+    "Save again",
+  "저장했습니다.":
+    "Saved.",
+  "동기화 중입니다. 끝나면 다시 올립니다.":
+    "Sync in progress. Your latest changes will be sent when it finishes.",
+  "동기화 서버에 올리지 못했습니다. 이 기기의 데이터는 그대로 있습니다.":
+    "Couldn't upload to the sync server. The data on this device is unchanged.",
+});

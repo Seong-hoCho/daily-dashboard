@@ -1898,4 +1898,25 @@ Object.assign(I18N_DICT.en, {
   "미리보기 뒤에 다른 탭에서 바뀐 내용도 남겼습니다.": "Changes made in another tab after the preview were kept too.",
   "브라우저 저장소에 보관됩니다. 기기를 옮기거나 브라우저 데이터를 지우기 전에 내보내 두세요. 연동 정보는 기본으로 빼고 내보내며, 불러올 때는 파일에 있어도 적용하지 않고 이 기기의 연동을 그대로 둡니다. 불러오기는 미리보기에서 확정해야 적용됩니다.":
     "It's kept in your browser's storage. Export it before moving to another device or clearing browser data. Connection details are left out by default, and when importing they are never applied even if the file has them: this device keeps its own connection. An import only takes effect after you confirm the preview.",
+  /* 습관 잠시 쉬기 (2026-12-18) */
+  "{name} 잠시 쉬기": "Pause {name}",
+  "끝 (선택)": "End (optional)",
+  "쉬기": "Pause",
+  "쉬는 날은 놓친 날로 세지 않아 연속 기록이 이어집니다. 끝 날짜를 비우면 '다시 시작'을 누를 때까지 쉽니다.":
+    "Paused days don't count as misses, so your streak carries on. Leave the end date empty to pause until you press Resume.",
+  "{s}부터 {e}까지 쉬기 예정": "Pause planned {s}–{e}",
+  "{s}부터 쉬기 예정": "Pause planned from {s}",
+  "쉬는 중 · {e}까지": "Paused · until {e}",
+  "쉬는 중 · 끝 날짜 없음": "Paused · no end date",
+  "쉬기 취소": "Cancel pause",
+  "다시 시작": "Resume",
+  "잠시 쉬기": "Pause",
+  "시험·여행 기간 — 놓친 날로 세지 않음": "For exams or trips — those days don't count as misses",
+  "쉰 날 빼고 {a}일 중": "{a} active {a:day|days}:",
+  "쉼": "paused",
+  "시작 날짜를 골라 주세요.": "Pick a start date.",
+  "끝 날짜가 시작보다 앞입니다.": "The end date is before the start date.",
+  "'{name}' 쉬는 동안은 놓친 날로 세지 않습니다.": "While {name} is paused, those days won't count as misses.",
+  "쉬기 예정을 취소했습니다.": "Planned pause cancelled.",
+  "'{name}'을 오늘부터 다시 셉니다.": "{name} counts again from today.",
 });

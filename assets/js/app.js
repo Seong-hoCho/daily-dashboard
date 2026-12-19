@@ -5250,6 +5250,7 @@ function renderClosing(){
 /* 카드로 이동 — 폰에서는 그 카드의 탭을 먼저 열고, 잠깐 테두리를 밝힌 뒤 칸에 커서를 둔다 */
 function goCard(id, focusId){
   const card = document.getElementById(id); if (!card || card.hidden) return false;
+  if (cardOff(id)){ toast(tx("'{name}' 카드를 숨겨 두었습니다. 설정의 '카드 구성'에서 켤 수 있습니다.",{name:tx(CARD_NAMES[id]||id)})); return false; }
   revealCard(card);
   card.scrollIntoView({ behavior:"smooth", block:"center" });
   card.classList.add("flash");
@@ -5298,7 +5299,7 @@ function nightBedLogged(now){
 function nightMode(now){
   const m = now.getHours()*60 + now.getMinutes();
   if (m >= 23*60 + 30 || m < 5*60) return nightBedLogged(now) ? null : "bed";
-  if (m >= 21*60){ const st = closingSteps(); return st.every(x=>x.ok) ? null : "close"; }
+  if (m >= 21*60){ if (cardOff("cardClosing")) return null; const st = closingSteps(); return st.every(x=>x.ok) ? null : "close"; }
   return null;
 }
 /* 닫은 밤 — 새벽은 전날 밤에 속한다(23:50에 닫으면 01:00에도 안 뜬다) */
@@ -6118,7 +6119,7 @@ function openSheet(){
   ["pomoWork","pomoBreak","pomoLong","pomoEvery"].forEach(k=>{
     document.getElementById("cfg"+k[0].toUpperCase()+k.slice(1)).value = pomoMin(k);
   });
-  syncModeBoxes(); renderDeadlines();
+  syncModeBoxes(); renderDeadlines(); renderCardCfg();
   document.getElementById("sheet").classList.add("on");
 }
 document.getElementById("cfgMode").addEventListener("change", syncModeBoxes);
@@ -6409,6 +6410,7 @@ function showTab(t, restoreScroll=true){
   document.body.dataset.mtab = t;
   document.querySelectorAll("#mnav button").forEach(b=>{ const on = b.dataset.go===t; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   try{ localStorage.setItem("dd-mtab", t); }catch(e){}
+  try{ updateTabEmpty(); }catch(e){}
   if (MOBILE.matches && restoreScroll){
     requestAnimationFrame(()=>window.scrollTo({top:tabScrollPositions[t]||0, behavior:"auto"}));
   }
@@ -6442,8 +6444,157 @@ function applyDeskLayout(){
     cols.remove();
   }
 }
-DESK_SPLIT.addEventListener("change", ()=>{ applyDeskLayout(); renderGoals(); });   /* 그래프 폭이 카드 폭을 따른다 */
+DESK_SPLIT.addEventListener("change", ()=>{ applyDeskLayout(); applyCardLayout(); renderGoals(); });   /* 그래프 폭이 카드 폭을 따른다 */
 applyDeskLayout();
+
+/* ══ 카드 구성 (보이기·숨기기·순서) ══════════════════════
+   설정 '화면 > 카드 구성'에서 카드를 켜고 끄고, 같은 탭 안에서 위·아래로 옮긴다.
+   저장: S.settings.cardLayout = { order:[카드 id…], hidden:[카드 id…] } — 설정과 함께 기기 간 동기화된다.
+   order가 없으면(한 번도 옮기지 않음) 예전과 똑같이 CSS의 #cardX{order:n} 순서를 쓴다.
+   order가 있으면 모든 폭에서 그 순서: 1100px 이하는 DOM 순서 + el.style.order(CSSOM이라 CSP 안전),
+   1101px 이상 두 줄(.dcol)은 줄마다 그 순서로 다시 쌓는다(카드가 줄을 바꾸지는 않는다).
+   숨김은 .card-off(display:none) — 연동 여부로 코드가 켜고 끄는 hidden 속성과 따로 논다.
+   821~1100px에서 짝을 짓는 반폭 카드(수면·하루 닫기)가 짝 없이 남으면 .card-full로 전체폭(빈 칸 방지). */
+const CARD_TABS = [["today","오늘"],["study","공부"],["plan","일정"],["look","돌아보기"]];
+const CARD_NAMES = { cardDay:"오늘 계획", cardTodo:"할 일", cardSleep:"수면", cardHabit:"습관 기록", cardTime:"시간 추적",
+  cardCalendar:"달력", cardGcal:"다가오는 일정·마감", cardInsight:"주간 분석", cardClosing:"하루 닫기", cardJournal:"기록",
+  cardWeek:"주간 리뷰", cardGoals:"목표" };
+/* 기본 순서 = 지금 폰에서 보이는 순서(CSS order: 주간 분석 0, 오늘 계획 1, 할 일 2, 수면 3, …) */
+const CARD_DEFAULT = ["cardInsight","cardDay","cardTodo","cardSleep","cardTime","cardHabit","cardClosing","cardJournal",
+  "cardWeek","cardGoals","cardCalendar","cardGcal"].filter(id=>document.getElementById(id));
+GRID_CARDS.forEach(el=>{ if (el.id && CARD_DEFAULT.indexOf(el.id) < 0) CARD_DEFAULT.push(el.id); });   /* 목록에 없는 새 카드는 끝 */
+/* 821~1100px의 기본 시각 순서(CSS order) — 짝 계산용 */
+const CARD_MID_DEFAULT = ["cardInsight","cardDay","cardTodo","cardTime","cardHabit","cardSleep","cardClosing","cardJournal",
+  "cardWeek","cardGoals","cardCalendar","cardGcal"];
+const CARD_HALF = ["cardSleep","cardClosing"];
+/* 저장값을 읽어 고친다 — 모르는 id·중복은 버리고, 저장 뒤에 생긴 카드는 기본 순서의 앞 카드 뒤에 끼운다 */
+function cardLayout(){
+  const L = (S && S.settings && S.settings.cardLayout) || {};
+  const known = id=>CARD_DEFAULT.indexOf(id) >= 0;
+  let order = null;
+  if (Array.isArray(L.order)){
+    order = [];
+    L.order.forEach(id=>{ if (known(id) && order.indexOf(id) < 0) order.push(id); });
+    CARD_DEFAULT.forEach((id, i)=>{
+      if (order.indexOf(id) >= 0) return;
+      let at = 0;
+      for (let j = i - 1; j >= 0; j--){ const p = order.indexOf(CARD_DEFAULT[j]); if (p >= 0){ at = p + 1; break; } }
+      order.splice(at, 0, id);
+    });
+  }
+  const hidden = Array.isArray(L.hidden) ? L.hidden.filter((id, i, a)=>known(id) && a.indexOf(id) === i) : [];
+  return { custom: !!order, order: order || CARD_DEFAULT.slice(), hidden };
+}
+/* 스크립트가 다 읽히기 전(밤 알림 등)에 불려도 깨지지 않게 */
+function cardOff(id){ try{ return cardLayout().hidden.indexOf(id) >= 0; }catch(e){ return false; } }
+function cardTab(id){ const el = document.getElementById(id); return el ? el.dataset.tab : ""; }
+function setCardLayout(order, hidden){
+  S.settings.cardLayout = { order: order.slice(), hidden: hidden.slice() };
+  save(); applyCardLayout(); renderCardCfg();
+  try{ updateDashboardSummary(); renderNight(); }catch(e){}
+}
+function applyCardLayout(){
+  const L = cardLayout(), rank = {};
+  L.order.forEach((id, i)=>{ rank[id] = i; });
+  CARD_DEFAULT.forEach(id=>{
+    const el = document.getElementById(id); if (!el) return;
+    el.classList.toggle("card-off", L.hidden.indexOf(id) >= 0);
+    el.style.order = L.custom ? String(rank[id] + 1) : "";
+  });
+  const cols = GRID.querySelector(".dcols");
+  if (cols){
+    cols.querySelectorAll(".dcol").forEach(col=>{
+      const kids = [...col.children];
+      const ordered = L.custom ? kids.slice().sort((a, b)=>(rank[a.id] ?? 99) - (rank[b.id] ?? 99))
+        : kids.slice().sort((a, b)=>{ const ls = SPLIT_MAIN.concat(SPLIT_SIDE); return ls.indexOf(a.id) - ls.indexOf(b.id); });
+      ordered.forEach(el=>col.appendChild(el));
+    });
+  } else {
+    /* 낭독기가 읽는 순서(DOM)도 보이는 순서와 맞춘다 */
+    (L.custom ? L.order.map(id=>document.getElementById(id)).filter(Boolean) : GRID_CARDS).forEach(el=>GRID.appendChild(el));
+  }
+  /* 반폭 짝: 보이는 순서에서 반폭 카드 둘이 붙어 있으면 그대로, 혼자면 전체폭 */
+  const seq = (L.custom ? L.order : CARD_MID_DEFAULT).filter(id=>{
+    const el = document.getElementById(id); return el && !el.hidden && L.hidden.indexOf(id) < 0;
+  });
+  CARD_DEFAULT.forEach(id=>{ const el = document.getElementById(id); if (el) el.classList.remove("card-full"); });
+  for (let i = 0; i < seq.length; i++){
+    if (CARD_HALF.indexOf(seq[i]) < 0) continue;
+    if (CARD_HALF.indexOf(seq[i+1]) >= 0){ i++; continue; }
+    document.getElementById(seq[i]).classList.add("card-full");
+  }
+  /* 머리말 요약 칸 — 숨긴 카드로 가는 칸은 감춘다 */
+  document.querySelectorAll(".today-summary .summary-item[data-card]").forEach(b=>{ b.hidden = L.hidden.indexOf(b.dataset.card) >= 0; });
+  updateTabEmpty();
+}
+/* 폰에서 지금 탭의 카드를 모두 숨겼으면 빈 화면 대신 안내를 보인다 */
+function updateTabEmpty(){
+  const box = document.getElementById("tabEmpty"); if (!box) return;
+  const t = document.body.dataset.mtab || "today", L = cardLayout();
+  const ids = CARD_DEFAULT.filter(id=>cardTab(id) === t);
+  box.hidden = !ids.length || !ids.every(id=>L.hidden.indexOf(id) >= 0);
+}
+function renderCardCfg(){
+  const box = document.getElementById("cardCfg"); if (!box) return;
+  const L = cardLayout();
+  const focus = document.activeElement && box.contains(document.activeElement)
+    ? { id: document.activeElement.dataset.ccId, act: document.activeElement.dataset.ccAct } : null;
+  box.innerHTML = CARD_TABS.map(([t, tname])=>{
+    const ids = L.order.filter(id=>cardTab(id) === t);
+    if (!ids.length) return "";
+    return '<div class="cc-tab" id="ccTab-'+t+'">'+esc(tx(tname))+'</div><ul class="cc-list" aria-labelledby="ccTab-'+t+'">'+ids.map((id, i)=>{
+      const off = L.hidden.indexOf(id) >= 0, name = tx(CARD_NAMES[id] || id), el = document.getElementById(id);
+      const cond = el && el.hidden && !off ? '<span class="cc-note">'+esc(tx("연동하면 보임"))+'</span>' : "";
+      return '<li class="cc-row'+(off ? " off" : "")+'">'+
+        '<label class="cc-name"><input type="checkbox" data-cc-id="'+id+'" data-cc-act="show"'+(off ? "" : " checked")+'>'+
+        '<span>'+esc(name)+'</span></label>'+cond+
+        '<button type="button" class="cc-mv" data-cc-id="'+id+'" data-cc-act="up"'+(i === 0 ? " disabled" : "")+
+          ' aria-label="'+esc(tx("{name} 위로",{name:name}))+'">↑</button>'+
+        '<button type="button" class="cc-mv" data-cc-id="'+id+'" data-cc-act="down"'+(i === ids.length - 1 ? " disabled" : "")+
+          ' aria-label="'+esc(tx("{name} 아래로",{name:name}))+'">↓</button>'+
+      '</li>';
+    }).join("")+'</ul>';
+  }).join("");
+  document.getElementById("cardCfgReset").disabled = !L.custom && !L.hidden.length;
+  if (focus && focus.id){
+    let el = box.querySelector('[data-cc-id="'+focus.id+'"][data-cc-act="'+focus.act+'"]');
+    if (el && el.disabled) el = box.querySelector('[data-cc-id="'+focus.id+'"][data-cc-act="'+(focus.act === "up" ? "down" : "up")+'"]');
+    if (el && !el.disabled) el.focus();
+  }
+}
+document.getElementById("cardCfg").addEventListener("change", e=>{
+  const cb = e.target.closest('input[data-cc-act="show"]'); if (!cb) return;
+  const L = cardLayout(), id = cb.dataset.ccId;
+  const hidden = L.hidden.filter(x=>x !== id);
+  if (!cb.checked) hidden.push(id);
+  /* 순서를 옮긴 적이 없으면 order는 비워 둔다 — 예전 순서(CSS) 그대로 */
+  S.settings.cardLayout = L.custom ? { order:L.order, hidden } : { hidden };
+  save(); applyCardLayout(); renderCardCfg();
+  try{ updateDashboardSummary(); renderNight(); }catch(err){}
+});
+document.getElementById("cardCfg").addEventListener("click", e=>{
+  const b = e.target.closest('button[data-cc-act]'); if (!b || b.disabled) return;
+  const L = cardLayout(), id = b.dataset.ccId, order = L.order.slice(), t = cardTab(id);
+  const same = order.filter(x=>cardTab(x) === t), k = same.indexOf(id);
+  const other = same[b.dataset.ccAct === "up" ? k - 1 : k + 1]; if (!other) return;
+  const i = order.indexOf(id), j = order.indexOf(other);
+  order[i] = other; order[j] = id;
+  setCardLayout(order, L.hidden);
+});
+document.getElementById("cardCfgReset").addEventListener("click", ()=>{
+  delete S.settings.cardLayout;
+  save(); applyCardLayout(); renderCardCfg();
+  try{ updateDashboardSummary(); renderNight(); }catch(err){}
+  toast(tx("카드를 기본 배치로 되돌렸습니다."));
+});
+document.getElementById("tabEmptyGo").addEventListener("click", ()=>{
+  openSheet();
+  const el = document.getElementById("cardCfgH");
+  if (el){ el.scrollIntoView({block:"start"}); }
+  const first = document.querySelector('#cardCfg input[data-cc-act="show"]:not(:checked)');
+  if (first) first.focus();
+});
+applyCardLayout();
 document.getElementById("mnav").addEventListener("click", e=>{
   const b = e.target.closest("button[data-go]"); if(!b) return;
   showTab(b.dataset.go, true);
@@ -6514,7 +6665,7 @@ function updateDashboardSummary(){
   Object.entries(badges).forEach(([id,n])=>{const el=document.getElementById(id);if(!el)return;el.textContent=String(n);el.dataset.empty=n?"false":"true";});
   /* 돌아보기는 숫자 없이 점 하나 — 저녁 6시 이후 하루 닫기가 남았을 때만 */
   const look=document.getElementById("navLook");
-  if(look){const due=closeDoneN<closeSteps.length && new Date().getHours()>=18;look.textContent="";look.classList.add("is-dot");look.dataset.empty=due?"false":"true";}
+  if(look){const due=closeDoneN<closeSteps.length && new Date().getHours()>=18 && !cardOff("cardClosing");look.textContent="";look.classList.add("is-dot");look.dataset.empty=due?"false":"true";}
 }
 
 /* ══ 전체 렌더 ══════════════════════════════════════════ */
@@ -6576,7 +6727,7 @@ function restoreFocus(){
 function renderAll(){
   applyVaultMode();
   const steps = [
-    renderHeader, renderLedger, renderCalendar, renderTodos, renderVaultTasks, renderTimetable,
+    applyCardLayout, renderHeader, renderLedger, renderCalendar, renderTodos, renderVaultTasks, renderTimetable,
     ()=>barSet("todayBars", today(), today()),
     renderTracker, renderDay, renderHabits, renderWorkout, renderSleep,
     renderJournal, renderWeek, renderGoals, renderClosing, renderEventList, updateDashboardSummary

@@ -500,6 +500,11 @@
     </section>
 
   </div>
+  <!-- 폰에서 지금 탭의 카드를 설정에서 모두 숨겼을 때만 보인다 -->
+  <div class="tab-empty" id="tabEmpty" hidden>
+    <p>이 탭의 카드를 모두 숨겼습니다.</p>
+    <button type="button" class="ghost" id="tabEmptyGo">설정에서 카드 켜기</button>
+  </div>
 </main>
 
 <div class="sheet sheet-pick blk-sheet" id="blkSheet">
@@ -594,6 +599,12 @@
       <label>시작 안내</label>
       <div class="row"><button type="button" class="ghost" id="btnOnbAgain">처음 안내 다시 보기</button></div>
       <div class="hint">캘린더 연동과 옵시디언 연동을 단계별로 다시 설정할 수 있습니다.</div>
+    </div>
+    <div class="field" role="group" aria-labelledby="cardCfgH">
+      <label id="cardCfgH">카드 구성</label>
+      <div class="hint">체크를 끄면 그 카드를 숨깁니다. ↑↓는 같은 탭 안에서 순서를 바꿉니다. 바로 적용되고, 동기화를 쓰면 다른 기기에도 같게 보입니다.</div>
+      <div class="card-cfg" id="cardCfg"></div>
+      <div class="row"><button type="button" class="ghost" id="cardCfgReset">기본 배치로 되돌리기</button></div>
     </div>
 
     <h4 class="sheet-group">공부</h4>

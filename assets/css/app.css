@@ -1472,3 +1472,24 @@ button.db-time{display:block;background:none;border:0;padding:0;margin:0;text-al
 .ins-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap}
 html[lang="en"] .ins-hr{--ins-lab:26px}
 html[lang="en"] .ins-lr{--ins-lr:98px}
+
+/* ── 카드 구성 (설정 · 보이기·숨기기·순서) ── */
+.card.card-off,.today-summary .summary-item[hidden]{display:none!important}
+@media (min-width:821px) and (max-width:1100px){ .grid>.card.card-full{grid-column:1 / -1!important} }   /* #cardSleep{span 5} 같은 ID 규칙을 이긴다 */
+.card-cfg{margin-top:8px}
+.cc-tab{font-size:11.5px;font-weight:600;color:var(--ink3);letter-spacing:.02em;margin:12px 0 4px}
+.cc-tab:first-child{margin-top:0}
+.cc-list{list-style:none;margin:0;padding:0;border:1px solid var(--rule2);border-radius:var(--r);background:var(--paper)}
+.cc-row{display:flex;align-items:center;gap:6px;padding:2px 6px 2px 4px;min-height:48px}
+.cc-row+.cc-row{border-top:1px solid var(--rule2)}
+.field label.cc-name{display:flex;align-items:center;gap:10px;flex:1;min-width:0;margin:0;padding:6px 6px;min-height:44px;font-size:14px;cursor:pointer}
+.field label.cc-name input{width:20px;height:20px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}
+.cc-row.off .cc-name span{color:var(--ink3);text-decoration:line-through;text-decoration-color:var(--rule)}
+.cc-note{font-size:11px;color:var(--ink3);white-space:nowrap}
+.cc-mv{flex:none;width:44px;height:44px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink2);font:600 16px/1 var(--f-text);padding:0}
+.cc-mv:disabled{opacity:.35;cursor:default}
+.tab-empty{display:none}
+@media (max-width:820px){
+  .tab-empty:not([hidden]){display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:18px;padding:28px 16px;
+    border:1px dashed var(--rule);border-radius:14px;color:var(--ink2);font-size:13px;text-align:center}
+}

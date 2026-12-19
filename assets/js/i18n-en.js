@@ -1968,4 +1968,15 @@ Object.assign(I18N_DICT.en, {
     "'{text}'\n\nDelete this line from Tasks.md? Unlike cancelling, it leaves no record and can't be undone from the dashboard.",
   "'{text}' 지웠습니다 — 옵시디언에서 Pull하면 보입니다.": "Deleted '{text}'. Pull in Obsidian to see it.",
   "지우지 못했습니다: {v}": "Couldn't delete: {v}",
+  "카드 구성": "Cards",
+  "체크를 끄면 그 카드를 숨깁니다. ↑↓는 같은 탭 안에서 순서를 바꿉니다. 바로 적용되고, 동기화를 쓰면 다른 기기에도 같게 보입니다.":
+    "Uncheck a card to hide it. ↑↓ change the order within the same tab. Changes apply right away, and with sync your other devices show the same.",
+  "기본 배치로 되돌리기": "Restore default layout",
+  "이 탭의 카드를 모두 숨겼습니다.": "You've hidden every card in this tab.",
+  "설정에서 카드 켜기": "Show cards in Settings",
+  "연동하면 보임": "Shown when connected",
+  "{name} 위로": "Move {name} up",
+  "{name} 아래로": "Move {name} down",
+  "카드를 기본 배치로 되돌렸습니다.": "Cards are back to the default layout.",
+  "'{name}' 카드를 숨겨 두었습니다. 설정의 '카드 구성'에서 켤 수 있습니다.": "The '{name}' card is hidden. Turn it on under Cards in Settings.",
 });

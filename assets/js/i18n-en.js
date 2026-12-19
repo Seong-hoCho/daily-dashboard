@@ -1956,4 +1956,16 @@ Object.assign(I18N_DICT.en, {
   "수면 평균 {v} · 끝낸 할 일 {td} · 습관 {hb} · 하루 닫기 {gm}": "Avg sleep {v} · to-dos done {td} · habits {hb} · day closed {gm}",
   "주간 분석을 복사했습니다.": "Weekly analysis copied.",
   "복사하지 못했습니다.": "Couldn't copy.",
+  "Tasks.md에서 이 줄 지우기": "Delete this line from Tasks.md",
+  "{text} 지우기": "Delete {text}",
+  "+ 새 섹션…": "+ New section…",
+  "새 섹션": "New section",
+  "새 섹션 이름": "New section name",
+  "새 섹션 이름을 입력하세요.": "Enter a name for the new section.",
+  "Tasks.md에서 이 줄을 지움(기록이 남지 않음)": "Deletes this line from Tasks.md (leaves no record)",
+  "Apps Script 브리지를 v22 이상으로 배포하면 지울 수 있습니다.": "Deploy the Apps Script bridge as v22 or newer to delete.",
+  "'{text}'\n\n이 줄을 Tasks.md에서 지울까요? 취소와 달리 기록이 남지 않고, 대시보드에서 되돌릴 수 없습니다.":
+    "'{text}'\n\nDelete this line from Tasks.md? Unlike cancelling, it leaves no record and can't be undone from the dashboard.",
+  "'{text}' 지웠습니다 — 옵시디언에서 Pull하면 보입니다.": "Deleted '{text}'. Pull in Obsidian to see it.",
+  "지우지 못했습니다: {v}": "Couldn't delete: {v}",
 });

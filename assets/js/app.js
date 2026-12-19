@@ -338,7 +338,8 @@ function save(){
 /* 대시보드가 요구하는 Apps Script 브리지 버전 — 브리지 파일(bridge/google-calendar-bridge.gs)의
    BRIDGE_VERSION과 같아야 한다. 브리지 기능을 바꿀 때 두 곳을 함께 올린다.
    v19: 할 일 수정·취소·결과/이유 필드, 과목·주제 제목(headings), 목표(getGoals)·주간 틀(getRoutine) 읽기.
-   v20: 주간 틀 행 쓰기(applyRoutine) — '블록 수정'의 '반복 수정'. 쓰기 말고는 v19로도 동작한다. */
+   v20: 주간 틀 행 쓰기(applyRoutine) — '블록 수정'의 '반복 수정'. 쓰기 말고는 v19로도 동작한다.
+   v22: Tasks.md 줄 지우기·새 섹션(taskOps로 알아챔). 없으면 그 단추만 숨는다 — 최소 요구 버전은 그대로 둔다. */
 const BRIDGE_VERSION_REQUIRED = 20;
 function bridgeHint(){ return tx("Apps Script 브리지를 v{ver} 이상으로 배포해야 합니다", {ver:BRIDGE_VERSION_REQUIRED}); }
 const BRIDGE_TIMEOUT = 20000;
@@ -1351,6 +1352,7 @@ function vaultRowHtml(x){
     '<div class="t-body"><div class="t-text">'+esc(x.text)+'</div>'+
     '<div class="t-meta">'+meta.join("")+'</div></div>'+
     '<span class="dday'+(dd.near && x.status==="todo" ? " near" : "")+'">'+dd.label+'</span>'+
+    (x.status!=="todo" && !x.pending && vaultCanOp("delete") ? "<button class=\"icon-btn\" data-act=\"vdelete\" title=\""+tx("Tasks.md에서 이 줄 지우기")+"\" aria-label=\""+tx("{text} 지우기",{text:esc(x.text)})+"\">×</button>" : "")+
     (x.status==="todo" ? "<button class=\"icon-btn\" data-act=\"vedit\" title=\""+tx("수정")+"\" aria-label=\""+tx("{text} 수정",{text:esc(x.text)})+"\">✎</button><button class=\"icon-btn\" data-act=\"vcancel\" title=\""+tx("할 일 취소 — 하지 않기로 함([-] ❌ 오늘)")+"\" aria-label=\""+tx("{text} 할 일 취소",{text:esc(x.text)})+"\">⊘</button>" : "")+
     '</li>';
 }
@@ -1429,7 +1431,26 @@ function vaultWritable(){ return vaultEnabled(); }
 /* Tasks.md 제목 구조: '## ' 섹션(학기와 무관한 큰 영역) → '### ' 과목·주제.
    브리지는 headings로 할 일이 없는 제목까지 알려 준다. 옛 브리지면 할 일에서 모은다. */
 let vaultHeadsRaw = null;
-function noteVaultHeads(res){ if (res && Array.isArray(res.headings)) vaultHeadsRaw = res.headings; }
+/* 브리지 v22부터 applyTasks가 받는 작업 목록(taskOps)을 준다 — 그 안에 delete·addSection이 있을 때만
+   지우기·새 섹션 단추를 보인다. v21 이하는 이 값이 없어 단추가 숨는다(나머지는 그대로 동작) */
+let vaultTaskOps = null;
+function noteVaultHeads(res){
+  if (res && Array.isArray(res.headings)){
+    vaultHeadsRaw = res.headings;
+    vaultTaskOps = Array.isArray(res.taskOps) ? res.taskOps : null;
+  }
+}
+function vaultCanOp(op){ return vaultWritable() && !!vaultTaskOps && vaultTaskOps.indexOf(op) > -1; }
+/* 화면의 섹션이 Tasks.md에 아직 없나(기본 섹션 '일반'은 파일에 없어도 목록에 보인다) — 있으면 add에 newSection을 붙인다 */
+function vaultSecMissing(sec){ return vaultHasHeads() && !vaultHeadsRaw.some(h=>h && h.section === sec); }
+const SEC_NEW = "__newsec__";
+/* 섹션 칸에서 고른 값. '+ 새 섹션…'이면 입력한 이름(비면 null) */
+function todoSecValue(){
+  const v = document.getElementById("todoTag").value;
+  if (v !== SEC_NEW) return v || vaultDefSec();
+  const s = document.getElementById("todoSecNew").value.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
+  return s || null;
+}
 function vaultHasHeads(){ return !!vaultHeadsRaw; }   /* false면 옛 브리지 — subsection을 모른다 */
 function vaultHeadings(){
   const out = [];
@@ -1447,16 +1468,25 @@ const SUB_NEW = "__new__";
 function setHtmlIfChanged(el, html){ if (el.innerHTML !== html) el.innerHTML = html; }
 function renderTodoSecs(){
   const el = document.getElementById("todoTag"); if (!el) return;
-  const cur = el.value || vaultDefSec();
-  const secs = vaultSections(); if (secs.indexOf(cur) < 0) secs.push(cur);
-  setHtmlIfChanged(el, secs.map(s=>'<option value="'+esc(s)+'">'+esc(s)+'</option>').join(""));
+  const canNew = vaultCanOp("addSection");
+  let cur = el.value || vaultDefSec();
+  if (cur === SEC_NEW && !canNew) cur = vaultDefSec();
+  const secs = vaultSections(); if (cur !== SEC_NEW && secs.indexOf(cur) < 0) secs.push(cur);
+  setHtmlIfChanged(el, secs.map(s=>'<option value="'+esc(s)+'">'+esc(s)+'</option>').join("")+
+    (canNew ? "<option value=\""+SEC_NEW+"\">"+tx("+ 새 섹션…")+"</option>" : ""));
   el.value = cur;
+  todoSecNewSync();
   renderTodoSubs();
+}
+function todoSecNewSync(){
+  const nw = document.getElementById("todoSecNew");
+  if (nw) nw.hidden = document.getElementById("todoTag").value !== SEC_NEW;
 }
 function renderTodoSubs(){
   const el = document.getElementById("todoSub"), nw = document.getElementById("todoSubNew");
-  const sec = document.getElementById("todoTag").value || vaultDefSec();
-  const g = vaultHeadings().find(x=>x.section===sec);
+  const secRaw = document.getElementById("todoTag").value || vaultDefSec();
+  const sec = secRaw === SEC_NEW ? (todoSecValue() || tx("새 섹션")) : secRaw;
+  const g = secRaw === SEC_NEW ? null : vaultHeadings().find(x=>x.section===sec);
   const subs = g ? g.subsections : [];
   const cur = el.value, lb = subLabel(sec);
   setHtmlIfChanged(el, "<option value=\"\">"+tx("{lb} 없음",{lb:lb})+"</option>"+(subs.map(s=>'<option value="'+esc(s)+'">'+esc(s)+'</option>').join(""))+"<option value=\""+SUB_NEW+"\">"+tx("+ 새 {lb}…",{lb:lb})+"</option>");
@@ -1535,8 +1565,10 @@ function todoSubValue(){
 }
 function todoWhere(sec, sub){ return sub ? sec+" › "+sub : sec; }
 document.getElementById("todoTag").addEventListener("change", ()=>{
-  document.getElementById("todoSub").value = ""; renderTodoSubs();
+  document.getElementById("todoSub").value = ""; todoSecNewSync(); renderTodoSubs();
+  if (document.getElementById("todoTag").value === SEC_NEW) document.getElementById("todoSecNew").focus();
 });
+document.getElementById("todoSecNew").addEventListener("input", renderTodoSubs);
 document.getElementById("todoSub").addEventListener("change", ()=>{
   renderTodoSubs();
   if (document.getElementById("todoSub").value === SUB_NEW) document.getElementById("todoSubNew").focus();
@@ -2335,8 +2367,10 @@ async function vaultCancel(li, opts){
   return true;
 }
 document.getElementById("vaultDoneList").addEventListener("click", e=>{
-  const btn = e.target.closest('button[data-act="vtoggle"]');
-  if (btn) vaultToggle(btn.closest("li"));
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  if (btn.dataset.act === "vtoggle") vaultToggle(btn.closest("li"));
+  else if (btn.dataset.act === "vdelete") vaultDelete(btn.closest("li"));
 });
 
 /* ── 볼트 항목 수정 ──────────────────────────────────────
@@ -2349,6 +2383,8 @@ function resetTodoForm(){
   editingVault = null;
   document.getElementById("todoText").value = "";
   document.getElementById("todoTag").value = vaultDefSec();
+  document.getElementById("todoSecNew").value = "";
+  todoSecNewSync();
   document.getElementById("todoSub").value = "";
   document.getElementById("todoSubNew").value = "";
   document.getElementById("todoDue").value = "";
@@ -2359,6 +2395,7 @@ function resetTodoForm(){
   document.getElementById("todoAdd").textContent = tx("추가");
   document.getElementById("todoCancelEdit").hidden = true;
   document.getElementById("todoCancelTask").hidden = true;
+  document.getElementById("todoDeleteTask").hidden = true;
   renderVaultTasks();
 }
 function startVaultEdit(li){
@@ -2385,6 +2422,7 @@ function startVaultEdit(li){
   document.getElementById("todoAdd").textContent = tx("저장");
   document.getElementById("todoCancelEdit").hidden = false;
   document.getElementById("todoCancelTask").hidden = false;
+  document.getElementById("todoDeleteTask").hidden = !vaultCanOp("delete");
   renderVaultTasks();
   const input = document.getElementById("todoText");
   input.scrollIntoView({ block:"center", behavior:"smooth" });
@@ -2399,7 +2437,8 @@ async function saveVaultEdit(){
     due: document.getElementById("todoDue").value || null,
     deadline: document.getElementById("todoDeadline").checked };
   /* 섹션·과목은 바뀌었을 때만 보낸다 — 안 바뀌었는데 보내면 줄이 블록 끝으로 옮겨진다 */
-  const sec = document.getElementById("todoTag").value || ev.section;
+  const sec = document.getElementById("todoTag").value === SEC_NEW ? todoSecValue() : (document.getElementById("todoTag").value || ev.section);
+  if (sec === null){ toast(tx("새 섹션 이름을 입력하세요.")); document.getElementById("todoSecNew").focus(); return; }
   const sub = todoSubValue();
   if (sub === null){ toast(tx("새 {subLabel} 이름을 입력하세요.",{subLabel:subLabel(sec)})); document.getElementById("todoSubNew").focus(); return; }
   if (sec !== ev.section || sub !== ev.subsection){
@@ -2408,6 +2447,7 @@ async function saveVaultEdit(){
     }
     op.section = sec;
     if (vaultHasHeads()) op.subsection = sub;
+    if (vaultCanOp("addSection") && vaultSecMissing(sec)) op.newSection = true;
   }
   const pri = document.getElementById("todoPri").value;
   if (pri !== ev.pri) op.priority = vaultPriority(pri);
@@ -2434,6 +2474,46 @@ document.getElementById("todoCancelTask").addEventListener("click", async ()=>{
   const ev = editingVault; if (!ev) return;
   if (await vaultCancel(null, { id: ev.id, line: ev.line })) resetTodoForm();
 });
+document.getElementById("todoDeleteTask").addEventListener("click", async ()=>{
+  const ev = editingVault; if (!ev) return;
+  if (await vaultDelete(null, { id: ev.id, line: ev.line })) resetTodoForm();
+});
+
+/* ── 볼트 항목 지우기 (브리지 v22 delete) ────────────────
+   취소([-])와 달리 Tasks.md에서 그 줄을 없앤다 — 잘못 적은 항목, 다 끝난 항목 정리에 쓴다.
+   되돌리기가 없으므로 한 번 묻고, 응답을 받은 뒤에 목록에서 뺀다(미리 지워 보이지 않는다).
+   브리지는 id(없으면 줄 번호+원문)로 그 줄을 찾고, 하위 줄이 딸린 항목은 거절한다 */
+async function vaultDelete(li, opts){
+  opts = opts || {};
+  if (!vaultCanOp("delete")){ toast(tx("Apps Script 브리지를 v22 이상으로 배포하면 지울 수 있습니다.")); return false; }
+  if (todoBusy || vaultBusy){ toast(tx("이전 요청을 처리 중입니다.")); return false; }
+  const id = (li && li.dataset.vid) || opts.id || null;
+  const line = li ? Number(li.dataset.vline) : opts.line;
+  const task = vaultTasks.find(x => (id && x.id === id) || (!id && x.line === line));
+  if (!task){ fetchVaultTasks(); return false; }
+  if (task.pending){ toast(tx("이전 요청을 처리 중입니다.")); return false; }
+  const ok = await confirmDialog(tx("'{text}'\n\n이 줄을 Tasks.md에서 지울까요? 취소와 달리 기록이 남지 않고, 대시보드에서 되돌릴 수 없습니다.",{text:task.text}));
+  if (!ok) return false;
+  const cur = vaultFindByKey(vaultTaskKey(task));
+  if (!cur || todoBusy || vaultBusy){ toast(tx("그 사이 Tasks.md가 바뀌어 최신 내용을 다시 불러왔습니다. 다시 눌러 주세요.")); fetchVaultTasks({silent:true}); return false; }
+  todoBusy = true;
+  let res;
+  try{ res = await vaultApply([{ type:"delete", id: cur.id, line: cur.line, raw: cur.raw }]); }
+  finally{ todoBusy = false; }
+  if (res && res.ok){
+    renderAll();
+    toast(tx("'{text}' 지웠습니다 — 옵시디언에서 Pull하면 보입니다.",{text:cur.text}));
+    return true;
+  }
+  if (!res){
+    toast(tx("Tasks.md에 반영됐는지 확인하지 못했습니다. 목록을 다시 불러옵니다."));
+    await fetchVaultTasks({silent:true});
+  } else {
+    renderAll();
+    toast(tx("지우지 못했습니다: {v}",{v:(res.error || tx("알 수 없음"))}));
+  }
+  return false;
+}
 
 /* ══ 할 일 ══════════════════════════════════════════════ */
 function visibleTodos(){
@@ -2575,7 +2655,8 @@ async function addTodo(){
   if (!time && vaultWritable()){
     /* 섹션을 기억해 두지 않는다 — 비워 두면 언제나 '일반'으로 가야 어디에
        들어갈지 화면만 보고 알 수 있다 */
-    const section = secEl.value || vaultDefSec();
+    const section = todoSecValue();
+    if (section === null){ toast(tx("새 섹션 이름을 입력하세요.")); document.getElementById("todoSecNew").focus(); return; }
     const sub = todoSubValue();
     if (sub === null){ toast(tx("새 {subLabel} 이름을 입력하세요.",{subLabel:subLabel(section)})); document.getElementById("todoSubNew").focus(); return; }
     /* 옛 브리지는 subsection을 모르고 섹션 맨 끝(마지막 ### 아래)에 넣는다 */
@@ -2583,11 +2664,15 @@ async function addTodo(){
     const op = { type:"add", text, section, due,
       deadline: !!(dlEl && dlEl.checked), priority: vaultPriority(pri) };
     if (sub) op.subsection = sub;
+    /* 없는 섹션(새로 적은 이름, 파일에 아직 없는 기본 섹션)은 v22 브리지가 만들고 넣는다 */
+    if (vaultCanOp("addSection") && vaultSecMissing(section)) op.newSection = true;
     /* 누르는 즉시 목록에 보이고 입력창도 비운다. 저장은 뒤에서 하고, 실패하면 임시 항목을 치우고
        쓴 글을 입력창에 돌려 놓는다 */
     const pid = ++vaultPid;
     todoWhereRemember(section, sub);
     secEl.value = vaultDefSec();
+    document.getElementById("todoSecNew").value = "";
+    todoSecNewSync();
     document.getElementById("todoSub").value = "";
     document.getElementById("todoSubNew").value = "";
     renderTodoSubs();

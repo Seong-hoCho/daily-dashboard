@@ -1132,6 +1132,7 @@ li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh:
   #cardTodo #todoMeta>*{width:100%!important;max-width:none;min-width:0;margin:0}
   #cardTodo #todoMeta>[hidden]{display:none}
   #todoTag{grid-column:span 6;order:1}
+  #todoSecNew{grid-column:span 6;order:1}
   #todoSub{grid-column:span 6;order:2}
   #todoSubNew{grid-column:1 / -1;order:3}
   #todoDue{grid-column:span 6;order:4}

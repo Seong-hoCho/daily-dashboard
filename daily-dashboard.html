@@ -270,6 +270,7 @@
         <button class="btn" id="todoAdd">추가</button>
         <button type="button" class="ghost" id="todoCancelEdit" hidden>편집 닫기</button>
         <button type="button" class="ghost danger" id="todoCancelTask" hidden title="이 할 일을 하지 않기로 함([-] ❌ 오늘)">할 일 취소</button>
+        <button type="button" class="ghost danger" id="todoDeleteTask" hidden title="Tasks.md에서 이 줄을 지움(기록이 남지 않음)">지우기</button>
       </div>
       <div class="where-chips vault-only" id="todoWhere" role="group" aria-label="자주 쓰는 위치"></div>
       <div class="row mt-6" id="todoMeta">
@@ -279,6 +280,7 @@
           <option value="low">낮음</option>
         </select>
         <select id="todoTag" class="todo-sec vault-only" aria-label="섹션" title="Tasks.md의 ## 섹션"><option value="일반">일반</option></select>
+        <input type="text" id="todoSecNew" class="todo-sec vault-only" placeholder="새 섹션 이름" aria-label="새 섹션 이름" maxlength="60" hidden>
         <select id="todoSub" class="todo-sec vault-only" aria-label="과목·주제" title="Tasks.md의 ### 과목·주제 — 고르지 않으면 섹션 바로 아래"><option value="">주제 없음</option></select>
         <input type="text" id="todoSubNew" class="todo-sec vault-only" placeholder="새 주제 이름" aria-label="새 과목·주제 이름" hidden>
         <input type="date" id="todoDue" aria-label="날짜">

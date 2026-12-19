@@ -52,14 +52,15 @@
     <div class="dday-strip" id="ddayStrip"></div>
     <!-- 밤 알림 — 21시부터는 남은 '하루 닫기' 단계, 23시 30분부터 새벽 5시까지는 아직 적지 않은 취침.
          숫자(늦게 잔 다음 날의 공부 시간)는 이 기기의 수면·공부 기록에서 계산한다 -->
-    <div class="night" id="nightBar" role="status" aria-live="polite" hidden></div>
+    <!-- 낭독기 실시간 알림을 붙이지 않는다: 남은 시간이 매분 바뀌어 1분마다 읽히게 된다(맨 위라 처음 훑을 때 바로 들린다) -->
+    <div class="night" id="nightBar" hidden></div>
     <!-- 이 기기(localStorage)에 저장하지 못했을 때만 보인다 — 다시 저장 버튼 -->
     <div class="night save-fail" id="saveFail" role="alert" hidden></div>
     <!-- 오늘의 10분 칸 — 6시부터 다음날 2시까지 한 칸이 10분. 기록한 시간이 채워진다 -->
     <section class="ledger" aria-labelledby="ledgerTotalLabel">
       <div class="ledger-head">
         <span class="ledger-total" id="ledgerTotalLabel">오늘 공부<b id="ledgerTotal">0:00</b></span>
-        <span class="ledger-note" id="ledgerNote" aria-live="polite"></span>
+        <span class="ledger-note" id="ledgerNote"></span>
         <button class="ghost sm ledger-go" id="ledgerGo">기록 시작</button>
       </div>
       <div class="ledger-grid" id="ledgerGrid" role="img" aria-label="오늘 10분 단위 공부 기록"></div>
@@ -80,7 +81,7 @@
          블록 아래에 그 과목의 Tasks.md 할 일을 붙이고, 밀리면 감축·연기·건너뜀을 고른다.
          공개 저장소라 블록 문구는 코드에 두지 않는다. 브리지가 없으면 숨긴다 -->
     <section data-tab="today" class="card wide" id="cardDay" hidden>
-      <h2><span id="dayTitle">오늘 계획</span> <span class="mono day-date" id="dayDate">—</span>
+      <h2 aria-labelledby="dayTitle dayDate"><span id="dayTitle">오늘 계획</span> <span class="mono day-date" id="dayDate">—</span>
         <span class="spacer"></span>
         <div class="seg day-seg" id="daySeg" role="group" aria-label="볼 날짜">
           <button type="button" data-dview="0" class="on" aria-pressed="true">오늘</button>
@@ -95,7 +96,7 @@
       <div class="day-wk" id="dayWk" hidden></div>
       <div class="day-chips" id="dayChips" role="group" aria-label="요일 고르기" hidden></div>
       <details class="day-loose" id="dayLoose" hidden><summary></summary><ul class="db-tasks"></ul></details>
-      <div class="day-now" id="dayNow" aria-live="polite"></div>
+      <div class="day-now" id="dayNow"></div>
       <div class="day-warn" id="dayWarn" hidden></div>
       <div class="day-allday" id="dayAllDay"></div>
       <ol class="day-line" id="dayLine"></ol>
@@ -124,9 +125,9 @@
     <!-- 오늘 마감 -->
     <section data-tab="look" class="card wide" id="cardClosing">
       <span class="close-stamp" id="closeStamp" hidden>오늘<br>닫음</span>
-      <h2>하루 닫기 <span class="count" id="closeCount" aria-live="polite">0/4</span>
+      <h2>하루 닫기 <span class="count" id="closeCount">0/4</span>
         <span class="spacer"></span>
-        <span class="eyebrow" id="closeState" aria-live="polite">—</span>
+        <span class="eyebrow" id="closeState">—</span>
       </h2>
       <div class="close-grid" id="closeGrid"></div>
       <div class="close-note">하루를 닫는 순서입니다. 네 칸이 모두 채워지면 오늘은 끝난 것으로 봅니다.</div>
@@ -134,7 +135,7 @@
 
     <!-- 달력 -->
     <section data-tab="plan" class="card wide" id="cardCalendar">
-      <h2>달력<span class="spacer"></span>
+      <h2 aria-labelledby="calTitle"><span id="calTitle">달력</span><span class="spacer"></span>
         <span class="eyebrow">날짜를 누르면 그 날의 내용이 아래에 표시됩니다</span>
       </h2>
       <div class="cal-nav">
@@ -156,7 +157,7 @@
 
     <!-- 주간 리뷰 -->
     <section data-tab="look" class="card wide" id="cardWeek">
-      <h2>주간 리뷰 <span class="spacer"></span>
+      <h2 aria-labelledby="wrTitle weekRange"><span id="wrTitle">주간 리뷰</span> <span class="spacer"></span>
         <span class="eyebrow">이번 주 (일~토) <b class="mono" id="weekRange">—</b></span>
       </h2>
       <div class="week" id="weekChart"></div>
@@ -202,10 +203,10 @@
     <!-- 목표 카드 — 볼트 노트의 확률 표를 브리지 getGoals로 읽기만 한다.
          공개 저장소라 카드 문구는 노트의 '카드 설정'에서 받는다. 브리지가 없으면 숨긴다 -->
     <section data-tab="look" class="card wide" id="cardGoals" hidden>
-      <h2><span id="goalsTitle">목표</span> <span class="spacer"></span>
+      <h2 aria-labelledby="goalsTitle"><span id="goalsTitle">목표</span> <span class="spacer"></span>
         <button class="ghost sm" id="goalsFold" aria-controls="goalChart">펼치기</button>
         <button class="ghost sm" id="goalsRefresh">새로고침</button>
-        <span class="eyebrow" id="goalsStatus" aria-live="polite">불러오는 중…</span>
+        <span class="eyebrow" id="goalsStatus">불러오는 중…</span>
       </h2>
       <div class="goal-tiles" id="goalTiles"></div>
       <div class="goal-tile goal-dil" id="goalDiligence" hidden></div>
@@ -230,9 +231,9 @@
 
     <!-- 할 일 -->
     <section data-tab="today" class="card" id="cardTodo">
-      <h2>할 일 <span class="count" id="todoCount" aria-live="polite">0</span></h2>
+      <h2>할 일 <span class="count" id="todoCount">0</span></h2>
       <div class="row form-row" id="todoMain">
-        <input type="text" id="todoText" class="grow" placeholder="할 일을 입력하고 Enter">
+        <input type="text" id="todoText" class="grow" aria-label="새 할 일" placeholder="할 일을 입력하고 Enter">
         <button class="btn" id="todoAdd">추가</button>
         <button type="button" class="ghost" id="todoCancelEdit" style="display:none">편집 닫기</button>
         <button type="button" class="ghost danger" id="todoCancelTask" style="display:none" title="이 할 일을 하지 않기로 함([-] ❌ 오늘)">할 일 취소</button>
@@ -263,7 +264,7 @@
       <div id="calTodayWrap">
         <div class="vault-head">
           <span class="lb" id="calTodayLabel">오늘 일정 · Google Calendar</span>
-          <span class="eyebrow" id="calTodayStatus" aria-live="polite">불러오는 중…</span>
+          <span class="eyebrow" id="calTodayStatus">불러오는 중…</span>
         </div>
         <ul class="list" id="calTodayList"></ul>
       </div>
@@ -271,7 +272,7 @@
         <div class="vault-head">
           <span class="lb">할 일·마감 · Tasks.md</span>
           <button class="ghost sm" id="vaultRefresh">새로고침</button>
-          <span class="eyebrow" id="vaultStatus" aria-live="polite">불러오는 중…</span>
+          <span class="eyebrow" id="vaultStatus">불러오는 중…</span>
         </div>
         <ul class="list" id="vaultList"></ul>
         <details class="done-section" id="vaultDoneWrap" hidden>
@@ -299,7 +300,7 @@
     <!-- 시간 추적 — 기록 시작/종료 · 포모도로 · 과목·할 일은 Tasks.md에서 고르거나 직접 입력 -->
     <section data-tab="study" class="card wide" id="cardTime">
       <h2>시간 추적 <span class="spacer"></span>
-        <span class="eyebrow" id="trToday" aria-live="polite">오늘 00:00</span>
+        <span class="eyebrow" id="trToday">오늘 00:00</span>
       </h2>
       <div class="tr-wrap">
         <div class="tr-main">
@@ -355,7 +356,7 @@
          세트 입력을 붙인 습관은 행을 펼쳐 운동 세트를, 수면 연동 습관은 취침 기록으로 자동 체크.
          습관·종목 이름은 사용자가 카드에서 정한다(공개 저장소라 코드에 두지 않는다) -->
     <section data-tab="today" class="card wide" id="cardHabit">
-      <h2>습관 기록 <span class="count" id="habitCount">0</span>
+      <h2 aria-labelledby="habitTitle habitCount"><span id="habitTitle">습관 기록</span> <span class="count" id="habitCount">0</span>
         <span class="spacer"></span>
         <input type="date" id="woDate" aria-label="날짜">
         <button class="ghost sm" id="woToday">오늘</button>
@@ -401,7 +402,7 @@
 
     <!-- 수면 -->
     <section data-tab="today" class="card" id="cardSleep">
-      <h2>수면 <span class="spacer"></span>
+      <h2 aria-labelledby="sleepTitle"><span id="sleepTitle">수면</span> <span class="spacer"></span>
         <button class="ghost sm" id="bedNow">지금 취침</button>
         <button class="ghost sm" id="wakeNow">지금 기상</button>
       </h2>
@@ -422,13 +423,13 @@
 
     <!-- 기록 -->
     <section data-tab="look" class="card wide" id="cardJournal">
-      <h2>기록 <span class="mono jr-date" id="jrDate">—</span>
+      <h2 aria-labelledby="jrTitle jrDate"><span id="jrTitle">기록</span> <span class="mono jr-date" id="jrDate">—</span>
         <span class="spacer"></span>
         <span class="eyebrow" id="jrSaved"></span>
         <button class="ghost sm" id="jrToday">오늘로</button>
       </h2>
       <div class="gm-box" id="gmBox" role="group" aria-labelledby="gmTitle">
-        <div class="gm-head"><span class="eyebrow" id="gmTitle">오늘 갈무리</span><span class="mini" id="gmState" aria-live="polite"></span></div>
+        <div class="gm-head"><span class="eyebrow" id="gmTitle">오늘 갈무리</span><span class="mini" id="gmState"></span></div>
         <label class="gm-row"><span class="gm-l">어긋난 것</span>
           <input type="text" id="gmMiss" maxlength="300" autocomplete="off" placeholder="오늘 계획과 달랐던 것, 잘못한 것 하나"></label>
         <label class="gm-row"><span class="gm-l">다음엔</span>
@@ -440,7 +441,7 @@
             <button type="button" data-keep="none" aria-pressed="true" class="on">없음</button>
           </div></div>
       </div>
-      <textarea id="journal" rows="7" placeholder="오늘 어땠나요? 무엇이 잘 됐고, 무엇이 막혔고, 내일은 무엇을 다르게 할지 적어보세요."></textarea>
+      <textarea id="journal" rows="7" aria-label="오늘 기록" placeholder="오늘 어땠나요? 무엇이 잘 됐고, 무엇이 막혔고, 내일은 무엇을 다르게 할지 적어보세요."></textarea>
       <div class="row row-split">
         <span class="mini" id="jrCount">—</span>
         <span class="mini" id="jrStreak"></span>
@@ -449,9 +450,9 @@
 
     <!-- 다가오는 일정·마감 — 구글 캘린더 7일 + 시험·마감 30일을 날짜순으로. 연결·내보내기는 설정의 '캘린더·동기화' -->
     <section data-tab="plan" class="card wide" id="cardGcal">
-      <h2>다가오는 일정·마감
+      <h2 aria-labelledby="upTitle"><span id="upTitle">다가오는 일정·마감</span>
         <span class="spacer"></span>
-        <span class="status" id="calStatus" aria-live="polite"><span class="dot"></span>연결 안 됨</span>
+        <span class="status" id="calStatus"><span class="dot"></span>연결 안 됨</span>
         <button class="ghost sm" id="calRefresh">새로고침</button>
       </h2>
       <div class="gcal-off" id="gcalOff" hidden>

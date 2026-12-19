@@ -1523,7 +1523,7 @@ Object.assign(I18N_DICT.en, {
   "일, {n}월 {v}요일{opt}{opt2}":
     " {mn}, {vl}{opt}{opt2}",
   "{shortDate} {sleep} — 수면 기록 고치기":
-    "Edit sleep log for {shortDate} ({sleep})",
+    "{sleep} — edit sleep log for {shortDate}",
   "{text} 완료":
     "Mark {text} as done",
   "{text} 수정":

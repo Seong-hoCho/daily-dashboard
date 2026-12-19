@@ -781,10 +781,10 @@ function confirmDialog(msg){
     okBtn.focus();
   });
 }
-/* 대화상자 접근성 — 설정·확인 창이 열려 있는 동안 뒤 화면은 inert로 막아 Tab·낭독기가
+/* 대화상자 접근성 — 설정·확인·처음 안내 창이 열려 있는 동안 뒤 화면은 inert로 막아 Tab·낭독기가
    빠져나가지 않게 한다. 확인 창이 설정 위에 뜨면 설정도 막는다. 닫히면 열기 전 포커스로 돌아간다 */
 (function(){
-  const sheets = [document.getElementById("sheet"), document.getElementById("confirmSheet"), document.getElementById("trSheet"), document.getElementById("blkSheet")];
+  const sheets = [document.getElementById("sheet"), document.getElementById("confirmSheet"), document.getElementById("trSheet"), document.getElementById("blkSheet"), document.getElementById("onb")];
   const back = [document.querySelector(".wrap"), document.getElementById("mnav")];
   const returnTo = new Map();
   /* 확인 창은 열자마자 '확인'에 포커스를 준다 — 그 전에 있던 자리를 알기 위해 직전 포커스를 둔다 */
@@ -797,6 +797,7 @@ function confirmDialog(msg){
     sheets[0].inert = sheets[0].classList.contains("on") && sheets[1].classList.contains("on");
     sheets[2].inert = sheets[2].classList.contains("on") && sheets[1].classList.contains("on");
     sheets[3].inert = sheets[3].classList.contains("on") && sheets[1].classList.contains("on");
+    sheets[4].inert = sheets[4].classList.contains("on") && sheets[1].classList.contains("on");
   }
   const mo = new MutationObserver(recs=>recs.forEach(r=>{
     const el = r.target, on = el.classList.contains("on"), was = (r.oldValue||"").split(/\s+/).includes("on");
@@ -1390,8 +1391,8 @@ function renderVaultTasks(){
   const scName = { today:tx("오늘까지"), tomorrow:tx("내일"), week:tx("이번 주(토요일까지)") }[scope];
   listEl.innerHTML = act.length
     ? act.map(vaultRowHtml).join("")
-    : '<div class="empty">'+(!vaultAt ? "…" : scName ? tx("{scName} 기한인 열린 항목이 없습니다.",{scName:scName})
-        : scope === "nodate" ? tx("날짜 없는 열린 항목이 없습니다.") : tx("열린 할 일이 없습니다."))+'</div>';
+    : '<li class="empty">'+(!vaultAt ? "…" : scName ? tx("{scName} 기한인 열린 항목이 없습니다.",{scName:scName})
+        : scope === "nodate" ? tx("날짜 없는 열린 항목이 없습니다.") : tx("열린 할 일이 없습니다."))+'</li>';
   /* 완료·취소는 '전체'에서만, 접어서 — 펼쳐 두면 목록이 끝없이 길어진다 */
   const doneWrap = document.getElementById("vaultDoneWrap");
   doneWrap.hidden = !rest.length;
@@ -2014,7 +2015,8 @@ function renderGoalStrip(){
   el.innerHTML = "<svg viewBox=\""+"0 0 "+W+" "+H+"\" width=\""+W+"\" height=\""+H+"\" role=\"group\" aria-label=\""+tx("이정표 띠, {n}부터 {n2}까지. 끝낸 이정표 {doneN}개, 열린 이정표 {openN}개",{n:cfg.start.slice(0,7),n2:cfg.end.slice(0,7),doneN:doneN,openN:openN})+"\"><title>"+tx("이정표 띠 — 끝낸 {doneN} · 열린 {openN}",{doneN:doneN,openN:openN})+"</title>"+(o.join(""))+(hits.join(""))+"</svg>";
   const det = document.getElementById("goalDetail");
   if (!det.dataset.pinned){
-    det.textContent = tx("{opt}점을 누르면 내용이 여기에 표시됩니다.{opt2}",{opt:(vaultErr ? tx("열린 이정표를 불러오지 못했습니다(Tasks.md) ·")+" " : ""),opt2:(undated ? " "+tx("날짜 없는 열린 이정표 {undated}개는 띠에 없습니다.",{undated:undated}) : "")});
+    const hint = tx("{opt}점을 누르면 내용이 여기에 표시됩니다.{opt2}",{opt:(vaultErr ? tx("열린 이정표를 불러오지 못했습니다(Tasks.md) ·")+" " : ""),opt2:(undated ? " "+tx("날짜 없는 열린 이정표 {undated}개는 띠에 없습니다.",{undated:undated}) : "")});
+    if (det.textContent !== hint) det.textContent = hint;
   }
 }
 function goalShowDetail(i){
@@ -5128,7 +5130,7 @@ function renderNight(){
   const el = document.getElementById("nightBar"); if (!el) return;
   const now = new Date(), mode = nightMode(now);
   let x = ""; try{ x = localStorage.getItem(NIGHT_X_KEY) || ""; }catch(e){}
-  if (!mode || x === nightKey(now, mode)){ el.hidden = true; el.innerHTML = ""; delete el.dataset.mode; return; }
+  if (!mode || x === nightKey(now, mode)){ el.hidden = true; el.innerHTML = ""; el._act = ""; delete el.dataset.mode; return; }
   let head, sub, act;
   if (mode === "close"){
     const st = closingSteps(), left = st.filter(s=>!s.ok);
@@ -5148,9 +5150,13 @@ function renderNight(){
     }
     act = '<button type="button" class="btn sm" data-night="bed">'+tx("지금 취침")+'</button>';
   }
+  /* 매분 다시 그려도 버튼은 그대로 둔다 — 낭독기 초점이 버튼에 있을 때 사라지지 않게(글자만 바뀐 경우 글자 칸만 고친다) */
+  const tHtml = '<b>'+esc(head)+'</b><span>'+esc(sub)+'</span>',
+        aHtml = act + '<button type="button" class="icon-btn night-x" data-night="x" aria-label="'+tx("오늘 밤은 닫기")+'">×</button>';
+  const tEl = el.querySelector(".night-t");
+  if (tEl && el.dataset.mode === mode && el._act === aHtml) setHtmlIfChanged(tEl, tHtml);
+  else { el.innerHTML = '<div class="night-t">'+tHtml+'</div>'+aHtml; el._act = aHtml; }
   el.dataset.mode = mode;
-  el.innerHTML = '<div class="night-t"><b>'+esc(head)+'</b><span>'+esc(sub)+'</span></div>'+act+
-    '<button type="button" class="icon-btn night-x" data-night="x" aria-label="'+tx("오늘 밤은 닫기")+'">×</button>';
   el.hidden = false;
 }
 document.getElementById("nightBar").addEventListener("click", e=>{
@@ -5494,9 +5500,9 @@ function renderCalToday(){
 
   const listEl = document.getElementById("calTodayList");
   if (!rows.length){
-    listEl.innerHTML = '<div class="empty">'+
+    listEl.innerHTML = '<li class="empty">'+
       (!calLastOk ? (calErr ? tx("캘린더 일정을 불러오지 못했습니다.") : "…")
-                  : tx("{v} 캘린더 일정이 없습니다.",{v:({ today:tx("오늘"), tomorrow:tx("내일"), week:tx("이번 주 남은"), all:tx("앞으로 7일간") }[scope] || "")}))+'</div>';
+                  : tx("{v} 캘린더 일정이 없습니다.",{v:({ today:tx("오늘"), tomorrow:tx("내일"), week:tx("이번 주 남은"), all:tx("앞으로 7일간") }[scope] || "")}))+'</li>';
     return;
   }
   listEl.innerHTML = rows.map(({d,ev})=>{

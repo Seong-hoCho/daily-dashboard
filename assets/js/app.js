@@ -1017,17 +1017,17 @@ function renderDayBox(){
   let rows = "";
   dls.forEach(x=>rows+="<div class=\"dl-item\"><span class=\"dl-kind k-dl\">"+tx("마감")+"</span><span class=\"txt\">"+esc(x.title)+"</span></div>");
   vaultOn(d).forEach(x=>rows+='<div class="dl-item">'+(vtIsDeadline(x) ? "<span class=\"dl-kind k-dl\">"+tx("마감")+"</span>" : "<span class=\"dl-kind k-vault\">"+tx("할 일")+"</span>")+'<span class="txt">'+
-    (x.status==="todo" ? esc(x.text) : '<s style="color:var(--ink3)">'+esc(x.text)+'</s>')+
+    (x.status==="todo" ? esc(x.text) : '<s class="s-mute">'+esc(x.text)+'</s>')+
     (x.section?' <span class="at">'+esc(x.section)+'</span>':"")+'</span></div>');
   evs.forEach(x=>rows+='<div class="dl-item"><span class="dl-kind k-ev">'+(x.time||tx("종일"))+'</span><span class="txt">'+esc(x.title)+'</span></div>');
   todos.forEach(x=>rows+='<div class="dl-item"><span class="dl-kind k-todo">'+(x.gcalId?tx("일정"):tx("할 일"))+'</span><span class="txt">'+
-    (x.done?'<s style="color:var(--ink3)">'+esc(x.text)+'</s>':esc(x.text))+
+    (x.done?'<s class="s-mute">'+esc(x.text)+'</s>':esc(x.text))+
     (x.time?' <span class="at">'+x.time+'</span>':"")+'</span></div>');
   if (mins) rows+="<div class=\"dl-item\"><span class=\"dl-kind k-etc\">"+tx("공부")+"</span><span class=\"txt\">"+fmtHM(mins)+"</span></div>";
   if (sm) rows+="<div class=\"dl-item\"><span class=\"dl-kind k-etc\">"+tx("수면")+"</span><span class=\"txt\">"+fmtClock(sm)+"</span></div>";
 
   document.getElementById("dayBox").innerHTML =
-    "<div class=\"daybox-head\"><h3><span class=\"mono\">"+fmtFullDate(d)+"</span><span class=\"eyebrow\">"+tx("{dow}요일 · {relLabel}",{dow:dow,dl:dowLong(new Date(d+"T00:00:00").getDay()),relLabel:relLabel})+"</span></h3><span style=\"flex:1\"></span><button class=\"ghost sm\" id=\"dayAddTodo\">"+tx("이 날짜에 할 일 추가")+"</button></div>"+(rows || ("<div class=\"empty\">"+tx("이 날에는 기록된 내용이 없습니다.")+"</div>"));
+    "<div class=\"daybox-head\"><h3><span class=\"mono\">"+fmtFullDate(d)+"</span><span class=\"eyebrow\">"+tx("{dow}요일 · {relLabel}",{dow:dow,dl:dowLong(new Date(d+"T00:00:00").getDay()),relLabel:relLabel})+"</span></h3><span class=\"flex1\"></span><button class=\"ghost sm\" id=\"dayAddTodo\">"+tx("이 날짜에 할 일 추가")+"</button></div>"+(rows || ("<div class=\"empty\">"+tx("이 날에는 기록된 내용이 없습니다.")+"</div>"));
 
   const btn = document.getElementById("dayAddTodo");
   if (btn) btn.addEventListener("click", ()=>{
@@ -1800,7 +1800,7 @@ function dilRow(label, cur, prev, detail){
   /* 앞 기간 기록이 7개 미만이면 비교하지 않는다(표본이 너무 작다) */
   const d = (prev && (prev.slots || prev.rec) >= 7) ? cur.pct - prev.pct : null;
   const cls = cur.pct >= 80 ? "ok" : (cur.pct < 60 ? "lo" : "");
-  return "<div class=\"gt-row\"><span class=\"gt-sub\">"+label+"</span><span class=\"gt-v\">"+cur.pct+"%"+"</span><span class=\"gt-d\" title=\""+tx("앞 {DIL_DAYS}일 대비",{DIL_DAYS:DIL_DAYS})+"\">"+(d === null ? "" : (d > 0 ? "▲"+d : d < 0 ? "▼"+(-d) : "—")+"%p")+"</span><span class=\"gt-bar\"><i class=\""+cls+"\" style=\""+"width:"+cur.pct+"%"+"\"></i></span><span class=\"gt-m\">"+detail+"</span></div>";
+  return "<div class=\"gt-row\"><span class=\"gt-sub\">"+label+"</span><span class=\"gt-v\">"+cur.pct+"%"+"</span><span class=\"gt-d\" title=\""+tx("앞 {DIL_DAYS}일 대비",{DIL_DAYS:DIL_DAYS})+"\">"+(d === null ? "" : (d > 0 ? "▲"+d : d < 0 ? "▼"+(-d) : "—")+"%p")+"</span><span class=\"gt-bar\"><i class=\""+cls+"\" data-sw=\""+cur.pct+"\"></i></span><span class=\"gt-m\">"+detail+"</span></div>";
 }
 function renderGoalDiligence(){
   const el = document.getElementById("goalDiligence");
@@ -1813,6 +1813,7 @@ function renderGoalDiligence(){
   let best = 0;
   S.habits.forEach(x=>{ const st = streaks(x); if (st.cur > best) best = st.cur; });
   el.innerHTML = "<div class=\"gt-h\">"+tx("성실성")+" <span class=\"mini\">"+tx("최근 {DIL_DAYS}일 · 확률에 직접 더하지 않는 전제 지표 · 80% 이상 좋음, 60% 미만 주의",{DIL_DAYS:DIL_DAYS})+"</span></div>"+(hasHabit ? dilRow(tx("습관 달성률"), h, hp, h ? tx("{hits}/{slots}칸 · 지금 가장 긴 연속 {best}일",{hits:h.hits,slots:h.slots,best:best}) : "") : "")+(hasSleep ? dilRow(tx("수면 목표 달성"), s, sp, s ? tx("목표 {v}시간 이상 {ok}일 / 기록 {rec}일",{v:(S.settings.sleepGoal||7),ok:s.ok,rec:s.rec}) : "") : "");
+  applySizes(el);
 }
 
 /* 요약 타일 — 노트 '지표' 표의 묶음마다 한 타일. 묶음이 빈 지표는 타일에 넣지 않는다 */
@@ -2356,8 +2357,8 @@ function resetTodoForm(){
   const tEl = document.getElementById("todoTime");
   tEl.value = ""; tEl.disabled = false;
   document.getElementById("todoAdd").textContent = tx("추가");
-  document.getElementById("todoCancelEdit").style.display = "none";
-  document.getElementById("todoCancelTask").style.display = "none";
+  document.getElementById("todoCancelEdit").hidden = true;
+  document.getElementById("todoCancelTask").hidden = true;
   renderVaultTasks();
 }
 function startVaultEdit(li){
@@ -2382,8 +2383,8 @@ function startVaultEdit(li){
   tEl.value = ""; tEl.disabled = true;            /* 시간은 캘린더 일정의 것 */
   todoComposeOpen();
   document.getElementById("todoAdd").textContent = tx("저장");
-  document.getElementById("todoCancelEdit").style.display = "";
-  document.getElementById("todoCancelTask").style.display = "";
+  document.getElementById("todoCancelEdit").hidden = false;
+  document.getElementById("todoCancelTask").hidden = false;
   renderVaultTasks();
   const input = document.getElementById("todoText");
   input.scrollIntoView({ block:"center", behavior:"smooth" });
@@ -2485,9 +2486,9 @@ function renderTodos(){
   const head = document.getElementById("doneTodosHead");
   const doneList = document.getElementById("doneTodoList");
   if (done.length){
-    wrap.style.display = ""; head.textContent = tx("완료한 할 일 {n}개",{n:done.length});
+    wrap.hidden = false; head.textContent = tx("완료한 할 일 {n}개",{n:done.length});
     doneList.innerHTML = done.map(todoRowHtml).join("");
-  } else { wrap.style.display = "none"; wrap.open = false; doneList.innerHTML = ""; }
+  } else { wrap.hidden = true; wrap.open = false; doneList.innerHTML = ""; }
 }
 async function todoListClick(e){
   const btn = e.target.closest("button[data-act]"); if(!btn) return;
@@ -3289,6 +3290,18 @@ document.getElementById("ttList").addEventListener("click", e=>{
   save(); renderAll();
   offerUndo(tx("공부 기록을 삭제했습니다."));
 });
+/* CSP(style-src-attr)에 'unsafe-inline'이 없어 HTML 문자열 속 style="…"은 막힌다.
+   크기·위치는 data-sw(너비 %)·data-sy(top px)·data-sh(height px) 숫자로 적고,
+   innerHTML을 넣은 직후 applySizes(그 요소)로 CSSOM(el.style)에 옮긴다. 숫자만 받는다. */
+function applySizes(root){
+  if (!root) return;
+  root.querySelectorAll("[data-sw],[data-sy],[data-sh]").forEach(el=>{
+    const d = el.dataset, n = v=>{ const x = parseFloat(v); return isFinite(x) ? x : 0; };
+    if (d.sw != null) el.style.width = n(d.sw) + "%";
+    if (d.sy != null) el.style.top = n(d.sy) + "px";
+    if (d.sh != null) el.style.height = n(d.sh) + "px";
+  });
+}
 function barSet(elId, from, to){
   const el = document.getElementById(elId);
   const by = {};
@@ -3302,8 +3315,9 @@ function barSet(elId, from, to){
   const max = rows[0].min;
   el.innerHTML = rows.map(x=>
     '<div class="bar-row"><div class="name'+(x.gone?" gone":"")+'" title="'+esc(x.name)+'">'+esc(x.name)+'</div>'+
-    '<div class="track"><div class="fill'+(x.gone?" gone":"")+'" style="width:'+Math.max(3,(x.min/max)*100)+'%"></div></div>'+
+    '<div class="track"><div class="fill'+(x.gone?" gone":"")+'" data-sw="'+Math.max(3,(x.min/max)*100)+'"></div></div>'+
     '<div class="val">'+fmtClock(x.min)+'</div></div>').join("");
+  applySizes(el);
 }
 
 /* ══ 공부 계획 → Tasks.md ══════════════════════
@@ -3797,12 +3811,12 @@ function dayGapHtml(g, d, ctx){
 }
 /* 주간 시간표(PC) — 오늘부터 7일 × 08:00~24:00. 블록을 누르면 그 날을 아래 목록에 연다(수정 모드면 고른다).
    수정 모드에서 블록을 골라 두고 빈 곳을 누르면 그 시각(10분 단위)으로 옮긴다 */
-const WK_HR = 36;
+const WK_HR = 36;   /* app.css .wk-col의 --wk-hr(줄 간격 배경)와 같아야 한다 */
 function dayWeekGridHtml(ctx){
   const t = ctx.t, H = (DAY_TO - DAY_FROM) / 60 * WK_HR, y = m=>(Math.max(DAY_FROM, Math.min(DAY_TO, m)) - DAY_FROM) / 60 * WK_HR;
   let head = '<div></div>', cols = '';
-  let axis = '<div class="wk-axis" style="height:'+H+'px">';
-  for (let h = DAY_FROM/60; h < DAY_TO/60; h++) axis += '<span style="top:'+((h*60 - DAY_FROM)/60*WK_HR)+'px">'+pad(h)+'</span>';
+  let axis = '<div class="wk-axis" data-sh="'+H+'">';
+  for (let h = DAY_FROM/60; h < DAY_TO/60; h++) axis += '<span data-sy="'+((h*60 - DAY_FROM)/60*WK_HR)+'">'+pad(h)+'</span>';
   axis += '</div>';
   for (let i = 0; i < 7; i++){
     const d = addDays(t, i), on = i === dayOffset, alloc = dayAlloc(d), c = { t, now: ctx.now, alloc };
@@ -3818,17 +3832,17 @@ function dayWeekGridHtml(ctx){
       if (b.shifted || b.movedFrom) cl.push("is-moved");
       if (dayPick && dayPick.date === d && dayPick.key === b.key) cl.push("is-picked");
       const top = y(b.start), hgt = Math.max(14, y(b.end) - top - 1);
-      inner += '<div class="'+cl.join(" ")+'" data-wkb="'+esc(b.key)+'" style="top:'+top+'px;height:'+hgt+'px" title="'+
+      inner += '<div class="'+cl.join(" ")+'" data-wkb="'+esc(b.key)+'" data-sy="'+top+'" data-sh="'+hgt+'" title="'+
         esc(dayClock(b.start)+'–'+dayClock(b.end)+' '+b.title+(b.movedFrom ? " "+tx("(옮겨 옴)") : ''))+'"><i>'+dayClock(b.start)+'</i>'+esc(b.title)+'</div>';
     });
     (mode() === "off" ? [] : eventsOn(d)).filter(e=>e.time).forEach(e=>{
       const p = e.time.split(":"), s = (+p[0])*60 + (+p[1]), en = s + (e.dur||60);
       if (en <= DAY_FROM || s >= DAY_TO) return;
       const top = y(s);
-      inner += '<div class="wk-b k-cal" style="top:'+top+'px;height:'+Math.max(14, y(en) - top - 1)+'px" title="'+esc(e.time+' '+e.title)+'"><i>'+e.time+'</i>'+esc(e.title)+'</div>';
+      inner += '<div class="wk-b k-cal" data-sy="'+top+'" data-sh="'+Math.max(14, y(en) - top - 1)+'" title="'+esc(e.time+' '+e.title)+'"><i>'+e.time+'</i>'+esc(e.title)+'</div>';
     });
-    if (i === 0 && ctx.now >= DAY_FROM && ctx.now < DAY_TO) inner += '<div class="wk-now" style="top:'+y(ctx.now)+'px"></div>';
-    cols += '<div class="wk-col'+(on ? " on" : "")+(dayEditOn && dayPick ? " is-drop" : "")+'" data-wk="'+i+'" style="height:'+H+'px;--wk-hr:'+WK_HR+'px">'+inner+'</div>';
+    if (i === 0 && ctx.now >= DAY_FROM && ctx.now < DAY_TO) inner += '<div class="wk-now" data-sy="'+y(ctx.now)+'"></div>';
+    cols += '<div class="wk-col'+(on ? " on" : "")+(dayEditOn && dayPick ? " is-drop" : "")+'" data-wk="'+i+'" data-sh="'+H+'">'+inner+'</div>';
   }
   /* 머리줄 한 줄 + 축·열 한 줄 */
   return head + axis + cols;
@@ -3903,7 +3917,7 @@ function renderDay(){
   document.getElementById("dayAdd").hidden = !(routineData && blkCanWrite());
   const wkEl = document.getElementById("dayWk"), chipEl = document.getElementById("dayChips");
   wkEl.hidden = chipEl.hidden = !(dayView === "w" && routineData);
-  if (dayView === "w" && routineData){ wkEl.innerHTML = dayWeekGridHtml(ctx); chipEl.innerHTML = dayChipsHtml(ctx); }
+  if (dayView === "w" && routineData){ wkEl.innerHTML = dayWeekGridHtml(ctx); applySizes(wkEl); chipEl.innerHTML = dayChipsHtml(ctx); }
   document.getElementById("dayDate").textContent = shortDate(d) + " " + DOW[dayDow(d)];
   document.getElementById("daySync").textContent = routineAt ? tx("주간 틀 갱신 {hm}",{hm:hm(routineAt)}) : (routineData ? tx("주간 틀 · 저장본") : "—");
   const lineEl = document.getElementById("dayLine"), nowEl = document.getElementById("dayNow");
@@ -3949,7 +3963,7 @@ function renderDay(){
   let top = "";
   if (share.target){
     const pct = Math.min(100, Math.round(share.got / share.target * 100));
-    top += "<div class=\"dn-share\"><span class=\"dn-lb\">"+(dayOffset === 0 ? tx("오늘 몫") : dayOffset === 1 ? tx("내일 몫") : tx("그날 몫"))+"</span><b>"+fmtClock(share.got)+"</b><span class=\"dn-s\">"+" / "+fmtClock(share.target)+"</span><span class=\"dn-bar\" role=\"img\" aria-label=\""+tx("오늘 몫 {pct}%",{pct:pct})+"\"><i style=\""+"width:"+pct+"%"+"\"></i></span></div>";
+    top += "<div class=\"dn-share\"><span class=\"dn-lb\">"+(dayOffset === 0 ? tx("오늘 몫") : dayOffset === 1 ? tx("내일 몫") : tx("그날 몫"))+"</span><b>"+fmtClock(share.got)+"</b><span class=\"dn-s\">"+" / "+fmtClock(share.target)+"</span><span class=\"dn-bar\" role=\"img\" aria-label=\""+tx("오늘 몫 {pct}%",{pct:pct})+"\"><i data-sw=\""+pct+"\"></i></span></div>";
   }
   if (pick){
     const v = pl[pick.key], tk = dayTasksFor(pick, d).filter(x=>!x.soon)[0];
@@ -3962,7 +3976,7 @@ function renderDay(){
     top += "<span class=\"dn-s dn-late\">"+tx("밀린 몫 {n}개 · {join} — 오늘 안에 하면 채워집니다",{n:late.length,join:late.slice(0,3).map(b=>{
       const a = ctx.alloc[b.key]; return tx("{title} {n}분",{title:esc(b.title),n:Math.max(0, a.target - a.got)}); }).join(' · ')})+"</span>";
   }
-  nowEl.innerHTML = top;
+  nowEl.innerHTML = top; applySizes(nowEl);
 
   try{ renderPlanVs(); }catch(e){}
   const w = dayWeekStats();
@@ -5263,11 +5277,12 @@ function renderWeek(){
     const h = Math.round((mins[i]/max)*66);
     const dow = DOW[new Date(d+"T00:00:00").getDay()];
     const future = d>t;
-    return '<div class="wcol'+(d===t?" today":"")+'" style="'+(future?"opacity:.4":"")+'">'+
+    return '<div class="wcol'+(d===t?" today":"")+(future?" is-future":"")+'">'+
       '<div class="wlabel">'+(mins[i]?fmtClock(mins[i]):"")+'</div>'+
-      '<div class="wb" style="height:'+h+'px"></div>'+
+      '<div class="wb" data-sh="'+h+'"></div>'+
       '<div class="wlabel">'+dow+'</div></div>';
   }).join("");
+  applySizes(document.getElementById("weekChart"));
   document.getElementById("weekRange").textContent = shortDate(ws)+" – "+shortDate(we);
 
   const actualMin = mins.reduce((a,b)=>a+b,0);

@@ -385,7 +385,7 @@ li.vt .dday,.db-tasks li .dday{white-space:nowrap;width:auto;min-width:48px;just
 .wk-head.on{background:var(--ink);color:var(--card)} .wk-head.on b{color:var(--card)}
 .wk-axis{position:relative}
 .wk-axis span{position:absolute;right:6px;transform:translateY(-50%);font:500 10.5px var(--f-num);color:var(--ink3)}
-.wk-col{position:relative;border-left:1px solid var(--rule2);cursor:pointer;
+.wk-col{--wk-hr:36px;position:relative;border-left:1px solid var(--rule2);cursor:pointer;
   background-image:linear-gradient(var(--rule2) 1px,transparent 1px);background-size:100% var(--wk-hr,36px)}
 .wk-col.on{background-color:var(--accent-soft)}
 .wk-col.is-drop{cursor:crosshair}
@@ -1417,3 +1417,8 @@ button.db-time{display:block;background:none;border:0;padding:0;margin:0;text-al
 .hb-pbtns{display:flex;gap:6px}
 .hb-pform .mini{flex-basis:100%;margin:0}
 @media (max-width:820px){ .hb-pause{padding-left:0} }
+/* CSP: style="" 대신 쓰는 클래스(2026-12-18) */
+.s-mute{color:var(--ink3)}
+.flex1{flex:1}
+.wcol.is-future{opacity:.4}
+#todoCancelEdit[hidden],#todoCancelTask[hidden],details.done-section[hidden]{display:none}

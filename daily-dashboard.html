@@ -201,6 +201,38 @@
       </div>
     </section>
 
+    <!-- 주간 분석 — 공부·수면·습관·할 일 기록을 이 기기에서 계산만 한다(새로 저장하는 값 없음) -->
+    <section data-tab="look" class="card wide" id="cardInsight">
+      <h2>주간 분석 <span class="spacer"></span>
+        <span class="ins-nav">
+          <button class="icon-btn" id="insPrev" aria-label="이전 주">‹</button>
+          <span class="eyebrow" id="insLabel" aria-live="polite">—</span>
+          <button class="icon-btn" id="insNext" aria-label="다음 주">›</button>
+        </span>
+      </h2>
+      <ul class="ins-keys" id="insKeys"></ul>
+      <div class="ins-sec">
+        <div class="cap-head"><span class="eyebrow">공부 시간 · 최근 4주</span><span class="mini" id="insTrendNote"></span></div>
+        <div class="ins-trend" id="insTrend"></div>
+      </div>
+      <div class="ins-sec">
+        <div class="cap-head"><span class="eyebrow">언제 공부했나 · 시간대별</span><span class="mini" id="insHeatNote"></span></div>
+        <div class="ins-heat" id="insHeat"></div>
+      </div>
+      <div class="ins-sec">
+        <div class="cap-head"><span class="eyebrow">과목별 · 지난 주와 비교</span></div>
+        <ul class="ins-subj" id="insSubj"></ul>
+      </div>
+      <div class="ins-sec">
+        <div class="cap-head"><span class="eyebrow">생활 리듬</span></div>
+        <div class="ins-life" id="insLife"></div>
+      </div>
+      <div class="ins-foot">
+        <span class="mini">기록에서 이 기기가 계산한 값입니다.</span>
+        <button class="ghost sm" id="insCopy">회고용으로 복사</button>
+      </div>
+    </section>
+
     <!-- 목표 카드 — 볼트 노트의 확률 표를 브리지 getGoals로 읽기만 한다.
          공개 저장소라 카드 문구는 노트의 '카드 설정'에서 받는다. 브리지가 없으면 숨긴다 -->
     <section data-tab="look" class="card wide" id="cardGoals" hidden>

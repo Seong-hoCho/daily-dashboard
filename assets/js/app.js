@@ -5306,6 +5306,7 @@ function renderWeek(){
   renderCap(actualMin, ws, we);
   renderPlanVs();
   renderWrapWeek(days);
+  renderInsight();
 }
 /* 계획 대비(일요일~오늘) — 주간 틀의 공부 블록 목표(감축이면 감축 분, 건너뜀·옮겨 간 블록 제외, 옮겨 온 블록 포함)와
    실제 공부 기록, 그리고 그날 첫 기록 시각과 첫 공부 블록 시각. 오늘은 아직 남은 블록도 계획에 들어간다.
@@ -5382,6 +5383,203 @@ function renderCap(actualMin, ws, we){
     ? tx("상한 {fmtClock} 초과",{fmtClock:fmtClock(actualMin-capMin)})
     : tx("남은 여유 {fmtClock}",{fmtClock:fmtClock(left)});
 }
+
+/* ══ 주간 분석 ═══════════════════════════════════════════
+   한 주(일~토)의 공부 기록·수면·습관·할 일·하루 닫기를 이 기기에서 계산만 한다. 새로 저장하는 값은 없다
+   (그래서 동기화·HAS_DATA와 상관없다). 처음엔 '지난 주'(다 끝난 주)를 보이고 ‹ › 로 옮긴다.
+   - 공부 합계·과목별은 주간 리뷰와 같게 기록의 date로 센다.
+   - 시간대 지도는 05시를 하루의 시작으로 본다: 05시 전 기록은 전날 줄의 밤 칸(24~28시)에 들어간다.
+   - 늦은 취침과 다음 날 공부는 그 주 끝에서 거꾸로 8주를 본다(한 주로는 표본이 너무 적다). */
+let insOff = -1;
+const INS_H0 = 5;   /* 시간대 지도의 첫 칸(05시) */
+function insWeek(off){ const ws = addDays(weekStart(), off*7); return { ws, we: addDays(ws,6) }; }
+function insDays(ws){ const a = []; for (let i=0;i<7;i++) a.push(addDays(ws,i)); return a; }
+function insStudy(ws, we){ return S.sessions.filter(s=>s.date>=ws && s.date<=we).reduce((a,s)=>a+(s.minutes||0),0); }
+/* 막대 너비 — HTML 문자열에 style="…"을 쓰지 않는다(CSP 강화, PR #58). data-sw(%)를 DOM 속성으로 옮긴다.
+   #58의 applySizes가 있으면 그것을 쓴다 */
+function insSizes(el){
+  if (typeof applySizes === "function") return applySizes(el);
+  el.querySelectorAll("[data-sw]").forEach(x=>{ x.style.width = x.dataset.sw + "%"; });
+}
+function insSign(m){ return (m >= 0 ? "+" : "−") + fmtClock(Math.abs(m)); }
+/* 시간대 지도: 날짜 → 24칸(05시부터 한 시간씩) 공부 분 */
+function insHeat(days){
+  const grid = {}; days.forEach(d=>grid[d] = new Array(24).fill(0));
+  S.sessions.forEach(s=>{
+    const m = pvMin(s.startTime); if (m === null || !(s.minutes > 0)) return;
+    const row = m >= 1440 ? addDays(s.date,-1) : s.date;
+    if (!grid[row]) return;
+    let at = m - INS_H0*60, left = s.minutes;
+    while (left > 0){
+      const c = Math.min(23, Math.max(0, Math.floor(at/60)));
+      const take = c === 23 ? left : Math.min(left, (c+1)*60 - at);
+      grid[row][c] += take; left -= take; at += take;
+    }
+  });
+  return grid;
+}
+/* 하루의 첫 기록 시각(05시 기준 분) */
+function insFirst(d){
+  const v = S.sessions.filter(s=>s.date===d && s.minutes>0).map(s=>pvMin(s.startTime)).filter(x=>x!==null).sort((a,b)=>a-b);
+  return v.length ? v[0] : null;
+}
+/* 늦게 잔 다음 날 vs 아닌 날의 공부(분) — we에서 거꾸로 56일. nightStats와 같은 기준(습관의 목표 취침, 없으면 02:30) */
+function insNight(we){
+  const late = [], ok = [], t = today();
+  for (let i=0;i<56;i++){
+    const D = addDays(we,-i); if (D >= t) continue;
+    const st = bedStartFor(D); if (!st) continue;
+    const m = S.sessions.filter(x=>x.date===D).reduce((a,x)=>a+(x.minutes||0),0);
+    (st > nightLineAt(D) ? late : ok).push(m);
+  }
+  if (late.length < 2 || ok.length < 3) return null;
+  const avg = a=>a.reduce((x,y)=>x+y,0)/a.length;
+  return { late: avg(late), ok: avg(ok), nl: late.length, nk: ok.length };
+}
+function insData(off){
+  const { ws, we } = insWeek(off), t = today(), days = insDays(ws), past = days.filter(d=>d<=t);
+  const total = insStudy(ws, we);
+  const trend = [-3,-2,-1,0].map(k=>{ const w = insWeek(off+k); return { ws:w.ws, min:insStudy(w.ws, w.we) }; });
+  const prev = trend[2].min;
+  const bySub = {}, prevSub = {};
+  S.sessions.forEach(s=>{
+    const n = subjName(s) || tx("과목 없음");
+    if (s.date>=ws && s.date<=we) bySub[n] = (bySub[n]||0) + (s.minutes||0);
+    else if (s.date>=addDays(ws,-7) && s.date<ws) prevSub[n] = (prevSub[n]||0) + (s.minutes||0);
+  });
+  const subj = Object.keys(bySub).map(n=>({ n, min:bySub[n], d:bySub[n]-(prevSub[n]||0) })).sort((a,b)=>b.min-a.min);
+  const gone = Object.keys(prevSub).filter(n=>!bySub[n] && prevSub[n]>=30).map(n=>({ n, min:0, d:-prevSub[n] }));
+  const heat = insHeat(days);
+  const firsts = past.map(insFirst).filter(x=>x!==null);
+  const studyDays = past.filter(d=>S.sessions.some(s=>s.date===d && s.minutes>0)).length;
+  /* 가장 많이 한 연속 3시간 */
+  const cols = new Array(24).fill(0); days.forEach(d=>heat[d].forEach((v,i)=>cols[i]+=v));
+  let peak = -1, peakV = 0; for (let i=0;i<=21;i++){ const v = cols[i]+cols[i+1]+cols[i+2]; if (v > peakV){ peakV = v; peak = i; } }
+  const heatSum = cols.reduce((a,b)=>a+b,0);
+  const afterNoon = cols.slice(12-INS_H0).reduce((a,b)=>a+b,0);
+  /* 수면 */
+  const sl = past.map(sleepMinutes).filter(x=>x);
+  const beds = past.map(d=>{ const st = bedStartFor(d); return st ? { d, late: st > nightLineAt(d), m: pvMin(hm(st)) } : null; }).filter(Boolean);
+  /* 할 일 — 마감 지난 할 일은 매일 오늘로 옮겨지므로(carryOver) 마감 기준 완료율은 늘 높게 나온다.
+     그래서 '그 주에 끝낸 개수'(대시보드 doneAt, 볼트 doneOn)와 그중 한 번 이상 옮겨졌던 것, 지금 옮겨지고 있는 것을 센다 */
+  const inW = d=>!!d && d>=ws && d<=we;
+  const tdDoneL = S.todos.filter(x=>x.done && inW(x.doneAt));
+  const tdDone = tdDoneL.length + vaultTasks.filter(x=>x.status==="done" && inW(x.doneOn)).length;
+  const tdLate = tdDoneL.filter(x=>(x.carried||0)>0).length;
+  const carried = (ws <= t && t <= we) ? S.todos.filter(x=>!x.done && (x.carried||0)>0).length : 0;
+  /* 습관 */
+  /* 쉬는 날(습관 '잠시 쉬기', PR #56의 hbOff)은 분모에서 뺀다 — hbOff가 없는 버전에서는 모든 날을 센다 */
+  const hbIsOff = (h,d)=>typeof hbOff === "function" && hbOff(h,d);
+  const habits = S.habits.map(h=>({ name:h.name, hits: days.map(d=>d>t ? null : hbIsOff(h,d) ? "off" : !!(h.log||{})[d]) }));
+  const hbSlots = habits.reduce((a,h)=>a+h.hits.filter(v=>v===true || v===false).length,0), hbHits = habits.reduce((a,h)=>a+h.hits.filter(v=>v===true).length,0);
+  const gm = past.filter(gmDone).length;
+  return { ws, we, days, past, total, prev, trend, subj: subj.concat(gone), heat, cols, peak, peakV, heatSum, afterNoon,
+    firsts, studyDays, sl, beds, night: insNight(we), tdDone, tdLate, carried, habits, hbSlots, hbHits, gm };
+}
+/* 핵심 몇 줄 — 쓸 만한 것만, 많아야 4줄 */
+function insKeys(D){
+  const out = [];
+  if (D.total || D.prev){
+    const avg4 = D.trend.reduce((a,w)=>a+w.min,0)/4;
+    let s = tx("공부 {total}", {total:fmtClock(D.total)});
+    if (D.prev) s += " · " + tx("지난주보다 {d}", {d:insSign(D.total-D.prev)});
+    out.push({ k:"study", html: esc(s) + " <span class=\"mini\">" + esc(tx("4주 평균 {avg}", {avg:fmtClock(avg4)})) + "</span>" });
+  }
+  if (D.night){
+    const r = D.night.ok ? Math.round((1 - D.night.late/D.night.ok)*100) : 0;
+    if (r >= 15) out.push({ k:"sleep", html: esc(tx("{line} 넘겨 잔 다음 날 공부 {late}, 아닌 날 {ok} ({r}% 적음)",
+      {line:nightLine(), late:fmtClock(D.night.late), ok:fmtClock(D.night.ok), r}))
+      + " <span class=\"mini\">" + esc(tx("최근 8주 {n}일", {n:D.night.nl+D.night.nk})) + "</span>" });
+  }
+  if (D.firsts.length >= 2){
+    const pm = D.firsts.filter(m=>m >= 720).length, avg = Math.round(D.firsts.reduce((a,b)=>a+b,0)/D.firsts.length);
+    out.push({ k:"start", html: esc(tx("첫 공부 시작 평균 {t} · 12시 넘어 시작한 날 {pm}/{n}", {t:dayClock(avg), pm, n:D.firsts.length})) });
+  }
+  if (D.heatSum && D.peak >= 0 && D.peakV/D.heatSum >= .3){
+    const a = (D.peak+INS_H0)%24, b = (D.peak+INS_H0+3)%24;
+    out.push({ k:"peak", html: esc(tx("가장 많이 한 시간대 {a}–{b}시 ({p}%)", {a, b, p:Math.round(D.peakV/D.heatSum*100)})) });
+  }
+  if (D.carried >= 3) out.push({ k:"todo", html: esc(tx("며칠째 옮겨지고 있는 할 일 {n}개", {n:D.carried})) });
+  return out.slice(0,4);
+}
+function renderInsight(){
+  const card = document.getElementById("cardInsight"); if (!card) return;
+  const D = insData(insOff), t = today();
+  const cur = D.ws <= t && t <= D.we;
+  document.getElementById("insLabel").textContent =
+    (insOff === 0 ? tx("이번 주") : insOff === -1 ? tx("지난 주") : tx("{n}주 전", {n:-insOff})) + " · " + shortDate(D.ws) + "–" + shortDate(D.we);
+  document.getElementById("insNext").disabled = insOff >= 0;
+  const empty = !D.total && !D.prev && !D.sl.length && !D.hbHits && !D.tdDone && !D.gm;
+  const keys = insKeys(D);
+  document.getElementById("insKeys").innerHTML = empty
+    ? "<li class=\"empty\">" + esc(tx("이 주에는 분석할 기록이 없습니다.")) + "</li>"
+    : keys.map(x=>"<li data-k=\""+x.k+"\">"+x.html+"</li>").join("") || "<li class=\"mini\">"+esc(tx("기록이 더 쌓이면 눈에 띄는 점을 여기에 적습니다."))+"</li>";
+  card.querySelectorAll(".ins-sec").forEach(el=>el.hidden = empty);
+  if (empty) return;
+  /* 4주 추세 */
+  const tMax = Math.max(60, ...D.trend.map(w=>w.min));
+  document.getElementById("insTrend").innerHTML = D.trend.map((w,i)=>
+    "<div class=\"ins-tw"+(i===3?" on":"")+"\"><span class=\"mini\">"+esc(shortDate(w.ws))+"</span>"+
+    "<span class=\"ins-tb\"><i data-sw=\""+Math.round(w.min/tMax*100)+"\"></i></span>"+
+    "<b class=\"mono\">"+fmtClock(w.min)+"</b></div>").join("");
+  insSizes(document.getElementById("insTrend"));
+  document.getElementById("insTrendNote").textContent = cur ? tx("이번 주는 오늘까지") : "";
+  /* 시간대 지도 */
+  const hMax = Math.max(30, ...D.days.map(d=>Math.max(...D.heat[d])));
+  const head = "<div class=\"ins-hr\"><span></span>"+Array.from({length:24},(_,i)=>{
+    const h = (i+INS_H0)%24; return "<span>"+(i%3===1 ? h : "")+"</span>"; }).join("")+"</div>";
+  document.getElementById("insHeat").innerHTML = head + D.days.map(d=>{
+    const dow = DOW[new Date(d+"T00:00:00").getDay()], fut = d > t;
+    return "<div class=\"ins-hr"+(fut?" fut":"")+"\"><span>"+dow+"</span>"+D.heat[d].map((v,i)=>{
+      const lv = v ? Math.min(4, Math.ceil(v/hMax*4)) : 0;
+      return "<i class=\"l"+lv+"\" title=\""+esc(dow+" "+((i+INS_H0)%24)+tx("시")+" · "+(v?fmtClock(v):"—"))+"\"></i>";
+    }).join("")+"</div>";
+  }).join("");
+  document.getElementById("insHeat").setAttribute("aria-label", tx("요일·시간대별 공부 시간. 가장 많이 한 시간대 {a}–{b}시",
+    {a:D.peak>=0?(D.peak+INS_H0)%24:"—", b:D.peak>=0?(D.peak+INS_H0+3)%24:"—"}));
+  document.getElementById("insHeatNote").textContent = D.heatSum ? tx("12시 이후 {p}%", {p:Math.round(D.afterNoon/D.heatSum*100)}) : "";
+  /* 과목별 */
+  const sMax = Math.max(1, ...D.subj.map(x=>x.min));
+  document.getElementById("insSubj").innerHTML = D.subj.length ? D.subj.slice(0,6).map(x=>
+    "<li><span class=\"ins-sn\">"+esc(x.n)+"</span><span class=\"ins-tb\"><i data-sw=\""+Math.round(x.min/sMax*100)+"\"></i></span>"+
+    "<b class=\"mono\">"+fmtClock(x.min)+"</b><span class=\"mini ins-d"+(x.d>0?" up":x.d<0?" down":"")+"\">"+(x.d ? insSign(x.d) : "±0")+"</span></li>").join("")
+    : "<li class=\"mini\">"+esc(tx("이 주 공부 기록 없음"))+"</li>";
+  insSizes(document.getElementById("insSubj"));
+  /* 생활 리듬 */
+  const avgSl = D.sl.length ? D.sl.reduce((a,b)=>a+b,0)/D.sl.length : null;
+  const bedAvg = D.beds.length ? Math.round(D.beds.reduce((a,b)=>a+b.m,0)/D.beds.length) : null;
+  const lateN = D.beds.filter(b=>b.late).length;
+  const row = (l, v, sub, warn)=>"<div class=\"ins-lr\"><span class=\"pv-l\">"+esc(l)+"</span><b class=\"mono"+(warn?" pv-late":"")+"\">"+esc(v)+"</b><span class=\"mini\">"+esc(sub||"")+"</span></div>";
+  let html = row(tx("수면"), avgSl ? fmtClock(avgSl) : "—",
+    bedAvg !== null ? tx("평균 취침 {t} · {line} 넘김 {n}일", {t:dayClock(bedAvg), line:nightLine(), n:lateN}) : tx("기록 없음"), lateN >= 3);
+  html += row(tx("할 일"), tx("{n}개", {n:D.tdDone}), [tx("끝낸 할 일"), D.tdLate ? tx("미뤘다 끝낸 것 {n}", {n:D.tdLate}) : "", D.carried ? tx("지금 옮겨지는 것 {n}", {n:D.carried}) : ""].filter(Boolean).join(" · "));
+  html += row(tx("습관"), D.hbSlots ? Math.round(D.hbHits/D.hbSlots*100)+"%" : "—", D.hbSlots ? D.hbHits+"/"+D.hbSlots : tx("습관 없음"));
+  html += row(tx("하루 닫기"), D.gm+"/"+D.past.length, tx("공부한 날 {n}/{m}", {n:D.studyDays, m:D.past.length}), D.past.length >= 5 && D.gm <= 1);
+  if (D.habits.length) html += "<ul class=\"ins-hb\">"+D.habits.map(h=>
+    "<li><span class=\"ins-sn\">"+esc(h.name)+"</span><span class=\"ins-dots\">"+h.hits.map(v=>"<i class=\""+(v===null?"f":v==="off"?"off":v?"on":"")+"\"></i>").join("")+"</span>"+
+    "<span class=\"mini\">"+h.hits.filter(v=>v===true).length+"/"+h.hits.filter(v=>v===true || v===false).length+"</span></li>").join("")+"</ul>";
+  document.getElementById("insLife").innerHTML = html;
+}
+/* 회고 노트에 붙일 마크다운 */
+function insText(){
+  const D = insData(insOff), lines = [];
+  lines.push("## "+tx("주간 분석")+" "+D.ws+" ~ "+D.we);
+  const strip = h=>h.replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+  insKeys(D).forEach(k=>lines.push("- "+strip(k.html)));
+  if (D.subj.length) lines.push("- "+tx("과목별")+": "+D.subj.filter(x=>x.min).map(x=>x.n+" "+fmtClock(x.min)).join(", "));
+  const avgSl = D.sl.length ? D.sl.reduce((a,b)=>a+b,0)/D.sl.length : null;
+  lines.push("- "+tx("수면 평균 {v} · 끝낸 할 일 {td} · 습관 {hb} · 하루 닫기 {gm}",
+    {v: avgSl ? fmtClock(avgSl) : "—", td: tx("{n}개", {n:D.tdDone}),
+     hb: D.hbSlots ? Math.round(D.hbHits/D.hbSlots*100)+"%" : "—", gm: D.gm+"/"+D.past.length}));
+  return lines.join("\n");
+}
+document.getElementById("insPrev").addEventListener("click", ()=>{ insOff--; renderInsight(); });
+document.getElementById("insNext").addEventListener("click", ()=>{ if (insOff < 0){ insOff++; renderInsight(); } });
+document.getElementById("insCopy").addEventListener("click", async ()=>{
+  const txt = insText();
+  try{ await navigator.clipboard.writeText(txt); toast(tx("주간 분석을 복사했습니다.")); }
+  catch(e){ toast(tx("복사하지 못했습니다.")); console.warn(e); }
+});
 
 /* ══════════════════════════════════════════════════════
    구글 캘린더
@@ -6143,7 +6341,7 @@ const DESK_SPLIT = window.matchMedia("(min-width:1101px)");
 const GRID = document.querySelector(".grid");
 const GRID_CARDS = [...GRID.children];
 const SPLIT_MAIN = ["cardDay","cardTodo","cardTime","cardHabit","cardClosing","cardJournal","cardGoals"];
-const SPLIT_SIDE = ["cardCalendar","cardSleep","cardWeek","cardGcal"];
+const SPLIT_SIDE = ["cardCalendar","cardSleep","cardWeek","cardInsight","cardGcal"];
 function applyDeskLayout(){
   const cols = GRID.querySelector(".dcols");
   if (DESK_SPLIT.matches && !cols){

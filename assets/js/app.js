@@ -3878,7 +3878,7 @@ function daySubjColor(name){
 }
 
 /* 빈 시간 줄 — 블록 수정 모드에서 고른 블록이 있으면 '여기로'(빈 시간 시작, 오늘이면 지금 이후)와 '시각 지정' */
-function dayGapHtml(g, d, ctx){
+function dayGapHtml(g, d, ctx, sug){
   const [s, e] = g, past = d === ctx.t && ctx.now >= e;
   let acts = "";
   const pb = dayEditOn ? dayPickBlock() : null;
@@ -3892,7 +3892,7 @@ function dayGapHtml(g, d, ctx){
   const time = canAdd
     ? "<button type=\"button\" class=\"db-time\" data-act=\"dgapadd\" aria-label=\""+esc(tx("{dayClock}–{dayClock2} 빈 시간에 블록 추가",{dayClock:dayClock(s),dayClock2:dayClock(e)}))+"\">"+dayClock(s)+"<small>–"+dayClock(e)+"</small></button>"
     : "<div class=\"db-time\">"+dayClock(s)+"<small>–"+dayClock(e)+"</small></div>";
-  return "<li class=\""+"db k-gap"+(past ? " is-past" : "")+(canAdd ? " can-add" : "")+"\" data-gap=\""+s+","+e+"\"><span class=\"db-ck none\" aria-hidden=\"true\"></span>"+time+"<div class=\"db-main\"><div class=\"db-gap\">"+tx("빈 시간 {fmtClock}",{fmtClock:fmtClock(e - s)})+(canAdd ? " <span class=\"db-gap-add\" aria-hidden=\"true\">"+tx("＋ 블록")+"</span>" : "")+"</div>"+(acts ? '<div class="db-acts">'+acts+'</div>' : '')+"</div></li>";
+  return "<li class=\""+"db k-gap"+(past ? " is-past" : "")+(canAdd ? " can-add" : "")+"\" data-gap=\""+s+","+e+"\"><span class=\"db-ck none\" aria-hidden=\"true\"></span>"+time+"<div class=\"db-main\"><div class=\"db-gap\">"+tx("빈 시간 {fmtClock}",{fmtClock:fmtClock(e - s)})+(canAdd ? " <span class=\"db-gap-add\" aria-hidden=\"true\">"+tx("＋ 블록")+"</span>" : "")+daySugToggleHtml(d, s, sug)+"</div>"+(acts ? '<div class="db-acts">'+acts+'</div>' : '')+"</div></li>";
 }
 /* 주간 시간표(PC) — 오늘부터 7일 × 08:00~24:00. 블록을 누르면 그 날을 아래 목록에 연다(수정 모드면 고른다).
    수정 모드에서 블록을 골라 두고 빈 곳을 누르면 그 시각(10분 단위)으로 옮긴다 */
@@ -4031,7 +4031,7 @@ function renderDay(){
   renderDayLoose(free.loose);
   const items = dayEffBlocks(d).map(b=>({ s: b.start, o: 1, html: dayBlockHtml(b, d, ctx), b }))
     .concat(evs.filter(e=>e.time).map(e=>{ const p = e.time.split(":"); return { s: (+p[0])*60 + (+p[1]), o: 1, html: dayEventHtml(e, d, ctx) }; }))
-    .concat(gaps.map(g=>({ s: g[0], o: 0, html: dayGapHtml(g, d, ctx) + daySugHtml(free.gaps[g[0]]) })))
+    .concat(gaps.map(g=>({ s: g[0], o: 0, html: dayGapHtml(g, d, ctx, free.gaps[g[0]]) + (daySugIsOpen(d, g[0]) ? daySugHtml(free.gaps[g[0]], d, g[0]) : "") })))
     .sort((a,b)=>a.s - b.s || a.o - b.o);
   lineEl.innerHTML = items.length ? items.map(x=>x.html).join("")
     : "<div class=\"empty\">"+tx("이 요일에는 주간 틀에 블록이 없습니다.")+"</div>";
@@ -4116,6 +4116,13 @@ document.getElementById("dayLine").addEventListener("click", async e=>{
   const act = btn.dataset.act;
   if (act === "dtoggle"){ vaultToggle(btn.closest("li")); return; }
   if (act === "lstart"){ dayStartVault(btn.closest("li")); return; }
+  if (act === "dsug"){
+    const k = addDays(today(), dayOffset) + "|" + btn.dataset.at;
+    if (daySugOpen.has(k)) daySugOpen.delete(k); else daySugOpen.add(k);
+    renderDay();
+    const nb = document.querySelector('#dayLine button[data-act="dsug"][data-at="'+btn.dataset.at+'"]'); if (nb) nb.focus();
+    return;
+  }
   if (act === "dgapadd"){
     const g = (btn.closest("li").dataset.gap || "").split(",").map(Number);
     blkOpen("add", null, { d: addDays(today(), dayOffset), start: g[0], end: g[1] });
@@ -4634,6 +4641,7 @@ document.getElementById("dayAdd").addEventListener("click", ()=>blkOpen("add", n
    할 일 글의 '(N분'(예: '(15분, 끝: …)', '(30~45분')을 길이로 읽어, 오늘이면 지금 이후의 빈 시간에
    날짜가 이른 것부터 차례로 넣어 '빈 시간에 넣을 만한 일'로 보여 준다(제안만, Tasks.md·주간-틀은 그대로).
    블록 사이 쉬는 틈은 빼려고 30분 이상 남은 빈 시간만 쓴다. 폰에서 길지 않게 제안 줄은 ' — ' 앞 제목만 보인다.
+   빈 시간 줄의 '할 일 N ▾' 토글을 눌러야 펼쳐진다(기본 닫힘, 12-21 성호 요청).
    길이가 안 적혔거나 자리가 없는 '꼭 볼 것'은 맨 위 '블록에 안 붙은 할 일'에 남는다. 블록 수정 중에는 제안하지 않는다 */
 const DAY_SUG_SOON = 3, DAY_SUG_END = 23*60, DAY_SUG_ROOM = 30;
 let dayLooseOpen = false;
@@ -4687,11 +4695,19 @@ function dayFreeRowHtml(x, min){
     "<span class=\"dday"+(dd.near ? " near" : "")+"\">"+dd.label+"</span>"+
     "<button type=\"button\" class=\"ghost sm\" data-act=\"lstart\">"+tx("시작")+"</button></li>";
 }
-/* 빈 시간 줄 바로 아래에 붙는 제안 줄 */
-function daySugHtml(list){
+/* 빈 시간 줄 바로 아래에 붙는 제안 줄 — 빈 시간 줄 '＋ 블록' 옆 토글로 연다(기본 닫힘, 연 칸은 이 화면에서만 기억) */
+const daySugOpen = new Set();
+function daySugIsOpen(d, s){ return daySugOpen.has(d + "|" + s); }
+function daySugToggleHtml(d, s, list){
+  if (!list || !list.length) return "";
+  const open = daySugIsOpen(d, s);
+  return " <button type=\"button\" class=\"db-sug-tg"+(open ? " on" : "")+"\" data-act=\"dsug\" data-at=\""+s+"\" aria-expanded=\""+open+"\""+(open ? " aria-controls=\"daySug"+s+"\"" : "")+
+    " aria-label=\""+esc(tx("빈 시간에 넣을 만한 일 {n}개 {opt}",{n:list.length,opt:open ? tx("접기") : tx("펼치기")}))+"\">"+tx("할 일 {n}",{n:list.length})+"<span aria-hidden=\"true\">"+(open ? " ▴" : " ▾")+"</span></button>";
+}
+function daySugHtml(list, d, s){
   if (!list || !list.length) return "";
   const sum = list.reduce((a, r)=>a + r.min, 0);
-  return "<li class=\"db-sug\"><div class=\"sug-box\"><div class=\"sug-h\">"+tx("빈 시간에 넣을 만한 일 · {n}분",{n:sum})+"</div><ul class=\"db-tasks\">"+
+  return "<li class=\"db-sug\" id=\"daySug"+s+"\"><div class=\"sug-box\"><div class=\"sug-h\">"+tx("빈 시간에 넣을 만한 일 · {n}분",{n:sum})+"</div><ul class=\"db-tasks\">"+
     list.map(r=>dayFreeRowHtml(r.x, r.min)).join("")+"</ul></div></li>";
 }
 function renderDayLoose(list){

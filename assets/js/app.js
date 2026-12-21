@@ -3998,7 +3998,6 @@ function renderDay(){
   barEl.hidden = !dayEditOn || !routineData;
   if (dayEditOn && routineData) barEl.innerHTML = dayEditBarHtml();
   renderDayRemoved();
-  renderDayLoose(d);
   document.getElementById("dayAdd").hidden = !(routineData && blkCanWrite());
   const wkEl = document.getElementById("dayWk"), chipEl = document.getElementById("dayChips");
   wkEl.hidden = chipEl.hidden = !(dayView === "w" && routineData);
@@ -4016,6 +4015,7 @@ function renderDay(){
   warnEl.hidden = !warns.length; warnEl.innerHTML = warns.map(esc).join("<br>");
 
   if (!routineData){
+    renderDayLoose([]);
     nowEl.innerHTML = ""; allEl.innerHTML = "";
     lineEl.innerHTML = '<div class="empty">'+(routineErr ? tx("주간 틀이 없습니다.") : tx("주간 틀 불러오는 중…"))+'</div>';
     document.getElementById("dayWeek").textContent = "";
@@ -4027,9 +4027,11 @@ function renderDay(){
     evs.filter(e=>!e.time).map(e=>"<span title=\""+esc(e.title)+"\">"+tx("종일 · {title}",{title:esc(e.title)})+"</span>").join("");
   /* 빈 시간은 고른 블록 자신이 차지한 자리도 빈 것으로 본다(그 블록을 옮길 때) */
   const exKey = dayEditOn && dayPick && dayPick.date === d ? dayPick.key : null;
+  const gaps = dayGaps(d, exKey), free = dayPlanFree(d, gaps);
+  renderDayLoose(free.loose);
   const items = dayEffBlocks(d).map(b=>({ s: b.start, o: 1, html: dayBlockHtml(b, d, ctx), b }))
     .concat(evs.filter(e=>e.time).map(e=>{ const p = e.time.split(":"); return { s: (+p[0])*60 + (+p[1]), o: 1, html: dayEventHtml(e, d, ctx) }; }))
-    .concat(dayGaps(d, exKey).map(g=>({ s: g[0], o: 0, html: dayGapHtml(g, d, ctx) })))
+    .concat(gaps.map(g=>({ s: g[0], o: 0, html: dayGapHtml(g, d, ctx) + daySugHtml(free.gaps[g[0]]) })))
     .sort((a,b)=>a.s - b.s || a.o - b.o);
   lineEl.innerHTML = items.length ? items.map(x=>x.html).join("")
     : "<div class=\"empty\">"+tx("이 요일에는 주간 틀에 블록이 없습니다.")+"</div>";
@@ -4113,6 +4115,7 @@ document.getElementById("dayLine").addEventListener("click", async e=>{
   }
   const act = btn.dataset.act;
   if (act === "dtoggle"){ vaultToggle(btn.closest("li")); return; }
+  if (act === "lstart"){ dayStartVault(btn.closest("li")); return; }
   if (act === "dgapadd"){
     const g = (btn.closest("li").dataset.gap || "").split(",").map(Number);
     blkOpen("add", null, { d: addDays(today(), dayOffset), start: g[0], end: g[1] });
@@ -4624,35 +4627,85 @@ document.getElementById("blkSheet").addEventListener("keydown", e=>{
 });
 document.getElementById("dayAdd").addEventListener("click", ()=>blkOpen("add", null));
 
-/* ══ 블록에 안 붙은 할 일 ══
-   📅(또는 ⏳)가 그날이거나 지난 열린 할 일 중 그날 블록(건너뜀·연기 제외) 과목 어디에도 안 붙은 것.
-   블록만 보다가 놓치지 않게 오늘 계획 맨 위에 한 줄로 보이고, 펼치면 바로 체크·시작한다. 0개면 숨긴다 */
+/* ══ 블록에 안 붙은 할 일 · 빈 시간 제안 ══
+   그날 블록(건너뜀·연기 제외) 과목 어디에도 안 붙은 열린 할 일을 두 갈래로 본다.
+   - 꼭 볼 것: 📅(또는 ⏳)가 그날+3일 안이거나 지난 것
+   - 해도 되는 것: 🛫가 지났고 📅가 그 뒤인 것
+   할 일 글의 '(N분'(예: '(15분, 끝: …)', '(30~45분')을 길이로 읽어, 오늘이면 지금 이후의 빈 시간에
+   날짜가 이른 것부터 차례로 넣어 '빈 시간에 넣을 만한 일'로 보여 준다(제안만, Tasks.md·주간-틀은 그대로).
+   블록 사이 쉬는 틈은 빼려고 30분 이상 남은 빈 시간만 쓴다. 폰에서 길지 않게 제안 줄은 ' — ' 앞 제목만 보인다.
+   길이가 안 적혔거나 자리가 없는 '꼭 볼 것'은 맨 위 '블록에 안 붙은 할 일'에 남는다. 블록 수정 중에는 제안하지 않는다 */
+const DAY_SUG_SOON = 3, DAY_SUG_END = 23*60, DAY_SUG_ROOM = 30;
 let dayLooseOpen = false;
-function dayLooseTasks(d){
+function dayTaskMinutes(x){
+  const m = /\(([^()]*?)(\d{1,3})\s*(?:[~～-]\s*\d{1,3}\s*)?분/.exec(String(x.text||""));
+  const n = m ? Number(m[2]) : 0;
+  return n > 0 && n <= 240 ? n : 0;
+}
+function dayShortTitle(x){
+  const t = trTaskText(x), head = t.split(/\s+[—–]\s+/)[0].replace(/\s*\([^()]*분[^()]*\)\s*/g, " ").trim();
+  return head || t;
+}
+function dayFreeTasks(d){
   const keys = [];
   dayEffBlocks(d).filter(b=>dayLive(d, b)).forEach(b=>daySubjects(b).forEach(s=>keys.push(s.toLowerCase())));
-  return vaultTasks.filter(x=>{
-    if (!vtActive(x)) return false;
-    const dt = vtDate(x);
-    if (!dt || dt > d) return false;
+  const soon = addDays(d, DAY_SUG_SOON), must = [], can = [];
+  vaultTasks.forEach(x=>{
+    if (!vtActive(x) || x.pending) return;
     const h = trCleanHead(x.subsection || x.section || "").toLowerCase();
-    return !keys.some(k=>h.indexOf(k) === 0);
-  }).sort((a,b)=>vtDate(a).localeCompare(vtDate(b)));
+    if (keys.some(k=>h.indexOf(k) === 0)) return;
+    const dt = vtDate(x);
+    if (!dt) return;
+    if (dt <= soon) must.push(x);
+    else if (x.start && x.start <= d) can.push(x);
+  });
+  const byDate = (a,b)=>vtDate(a).localeCompare(vtDate(b));
+  return { must: must.sort(byDate), can: can.sort(byDate) };
 }
-function renderDayLoose(d){
+/* 빈 시간에 넣기 — { gaps: {빈 시간 시작: [{x, min}]}, loose: [못 넣은 꼭 볼 것] } */
+function dayPlanFree(d, gaps){
+  const f = dayFreeTasks(d), out = {}, loose = [];
+  const room = dayEditOn ? [] : gaps.map(([s, e])=>{
+    const from = Math.max(s, dayEarliest(d)), to = Math.min(e, DAY_SUG_END);
+    return { s, left: to - from };
+  }).filter(g=>g.left >= DAY_SUG_ROOM);
+  const place = (x, keep)=>{
+    const min = dayTaskMinutes(x);
+    const g = min ? room.find(r=>r.left >= min) : null;
+    if (g){ g.left -= min; (out[g.s] = out[g.s] || []).push({ x, min }); }
+    else if (keep) loose.push(x);
+  };
+  f.must.forEach(x=>place(x, true));
+  f.can.forEach(x=>place(x, false));
+  return { gaps: out, loose };
+}
+function dayFreeRowHtml(x, min){
+  const dd = vtDday(vtDate(x)), where = trCleanHead(x.subsection || x.section || "");
+  return "<li data-vid=\""+esc(x.id||"")+"\" data-vline=\""+x.line+"\"><button type=\"button\" class=\"check\" data-act=\"dtoggle\" role=\"checkbox\" aria-checked=\"false\" aria-label=\""+tx("{text} 완료",{text:esc(trTaskText(x))})+"\"></button>"+
+    "<span class=\"t-text\" title=\""+esc(trTaskText(x))+"\">"+esc(min ? dayShortTitle(x) : trTaskText(x))+
+    (min ? " <small class=\"lo-min\">"+tx("{n}분",{n:min})+"</small>" : "")+(where ? " <small class=\"lo-where\">"+esc(where)+"</small>" : "")+"</span>"+
+    "<span class=\"dday"+(dd.near ? " near" : "")+"\">"+dd.label+"</span>"+
+    "<button type=\"button\" class=\"ghost sm\" data-act=\"lstart\">"+tx("시작")+"</button></li>";
+}
+/* 빈 시간 줄 바로 아래에 붙는 제안 줄 */
+function daySugHtml(list){
+  if (!list || !list.length) return "";
+  const sum = list.reduce((a, r)=>a + r.min, 0);
+  return "<li class=\"db-sug\"><div class=\"sug-box\"><div class=\"sug-h\">"+tx("빈 시간에 넣을 만한 일 · {n}분",{n:sum})+"</div><ul class=\"db-tasks\">"+
+    list.map(r=>dayFreeRowHtml(r.x, r.min)).join("")+"</ul></div></li>";
+}
+function renderDayLoose(list){
   const el = document.getElementById("dayLoose");
-  const list = routineData ? dayLooseTasks(d) : [];
   el.hidden = !list.length;
   if (el.hidden) return;
   el.open = dayLooseOpen;
   el.querySelector("summary").textContent = tx("블록에 안 붙은 할 일 {n}개",{n:list.length});
-  el.querySelector("ul").innerHTML = list.map(x=>{
-    const dd = vtDday(vtDate(x)), where = trCleanHead(x.subsection || x.section || "");
-    return "<li data-vid=\""+esc(x.id||"")+"\" data-vline=\""+x.line+"\"><button type=\"button\" class=\"check\" data-act=\"dtoggle\" role=\"checkbox\" aria-checked=\"false\" aria-label=\""+tx("{text} 완료",{text:esc(trTaskText(x))})+"\"></button>"+
-      "<span class=\"t-text\" title=\""+esc(trTaskText(x))+"\">"+esc(trTaskText(x))+(where ? " <small class=\"lo-where\">"+esc(where)+"</small>" : "")+"</span>"+
-      "<span class=\"dday"+(dd.near ? " near" : "")+"\">"+dd.label+"</span>"+
-      "<button type=\"button\" class=\"ghost sm\" data-act=\"lstart\">"+tx("시작")+"</button></li>";
-  }).join("");
+  el.querySelector("ul").innerHTML = list.map(x=>dayFreeRowHtml(x, 0)).join("");
+}
+function dayStartVault(li){
+  const id = li.dataset.vid || null, line = Number(li.dataset.vline);
+  const x = vaultTasks.find(t=>(id && t.id === id) || (!id && t.line === line));
+  if (x) dayStartTask(x);
 }
 function dayStartTask(x){
   const card = document.getElementById("cardTime");
@@ -4666,11 +4719,7 @@ document.getElementById("dayLoose").addEventListener("click", e=>{
   const btn = e.target.closest("button[data-act]"); if (!btn) return;
   const li = btn.closest("li[data-vline]"); if (!li) return;
   if (btn.dataset.act === "dtoggle"){ vaultToggle(li); return; }
-  if (btn.dataset.act === "lstart"){
-    const id = li.dataset.vid || null, line = Number(li.dataset.vline);
-    const x = vaultTasks.find(t=>(id && t.id === id) || (!id && t.line === line));
-    if (x) dayStartTask(x);
-  }
+  if (btn.dataset.act === "lstart") dayStartVault(li);
 });
 
 function daySelectWk(i){ dayOffset = Math.max(0, Math.min(6, i)); renderDay(); }

@@ -1793,8 +1793,12 @@ Object.assign(I18N_DICT.en, {
     "+ Add block",
   "<b>블록 누르기</b> — 블록의 시각이나 이름을 누르면 고치기 창이 열린다. 요일·시작·끝을 바로 바꾸거나 ±15분으로 통째로 옮긴다. '매주'는 주간-틀.md 표를 고치고, '이번 주만'은 그날만 바꾼다(표는 그대로). 빈 시간을 누르면 그 자리에 블록을 더한다":
     "<b>Tap a block</b> — tap a block's time or name to open the edit sheet. Change the days, start and end directly, or move the whole block by ±15 minutes. “Every week” edits the weekly-template.md table; “This week only” changes just that day (the table stays). Tap free time to add a block there.",
-  "<b>블록에 안 붙은 할 일</b> — 📅가 그날이거나 지난 열린 할 일 중 그날 어느 블록 과목에도 안 붙은 것. 눌러 펼치면 바로 체크하거나 시작한다":
-    "<b>Tasks not in any block</b> — open tasks dated (📅) that day or earlier that don't match any of that day's block subjects. Tap to expand, then check them off or start one right away."
+  "<b>빈 시간에 넣을 만한 일</b> — 그날 블록 과목에 안 붙은 할 일 중 📅가 3일 안이거나 지난 것(🛫가 지난 것은 자리가 남을 때만)을, 할 일에 적힌 '(N분'만큼 지금 이후 빈 시간에 날짜순으로 넣어 보여 준다. 제안일 뿐 Tasks.md·주간-틀.md는 바뀌지 않는다. 길이가 안 적혔거나 자리가 없으면 맨 위 '블록에 안 붙은 할 일'에 남는다":
+    "<b>Fits in free time</b> — tasks that don't match any block subject that day, dated (📅) within 3 days or earlier (started 🛫 ones only if room is left), are placed into free time after now, earliest date first, using the “(N분” length written in the task. It's only a suggestion — Tasks.md and the weekly template don't change. Tasks without a length or that don't fit stay in “Tasks not in any block” at the top.",
+  "빈 시간에 넣을 만한 일 · {n}분":
+    "Fits in free time · {n} min",
+  "{n}분":
+    "{n} min"
 });
 Object.assign(I18N_DICT.en, {
   "{title} 했음 — 눌러 되돌리기":

@@ -1650,6 +1650,9 @@ let goalsData = null, goalsAt = null, goalsErr = null;
 function goalIndex(key){ return goalsData ? goalsData.metrics.findIndex(m=>m.key===key) : -1; }
 function goalColor(key){ const i = goalIndex(key); return (i < 0 || i > 5) ? "var(--g0)" : "var(--g"+(i+1)+")"; }
 function goalWeak(m){ return /근거\s*(가장\s*)?약/.test(m.note||""); }
+/* 지표 '비고'가 "근거: …"로 시작하면 그 뒤를 요약 타일에 근거 한 줄로 보여 준다.
+   값과 근거는 노트에서 함께 고친다(시계열 행이 늘 때 비고도 바꾼다) — 문구는 공개 코드에 두지 않는다 */
+function goalBasis(m){ const x = /^\s*근거\s*[:：]\s*(.+)$/.exec(m.note||""); return x ? x[1].trim() : ""; }
 function goalShort(m){ return m.short || (m.name.length > 8 ? m.name.slice(0,8)+"…" : m.name); }
 function goalRange(r){ return r.lo === r.hi ? r.lo+"%" : r.lo+"~"+r.hi+"%"; }
 function goalMid(r){ return (r.lo + r.hi) / 2; }
@@ -1861,7 +1864,8 @@ function renderGoalTiles(by){
     const rows = by[m.key] || [];
     const cur = rows[rows.length-1], prev = rows[rows.length-2];
     if (!cur) return "<div class=\"gt-row\"><span class=\"gt-sub\">"+esc(goalShort(m))+"</span><span class=\"gt-v\">—</span><span class=\"gt-m\">"+tx("기록 없음")+"</span></div>";
-    return "<div class=\"gt-row\"><span class=\"gt-sub\" title=\""+esc(m.name)+"\">"+esc(goalShort(m))+"</span><span class=\"gt-v\">"+goalRange(cur)+"</span><span class=\"gt-d\" title=\""+tx("직전 값 대비, 하한·상한의 중앙값 기준")+"\">"+goalDelta(prev, cur)+"</span><span class=\"gt-m\">"+(goalRest(m) ? esc(goalRest(m))+" · " : "")+(m.expect ? tx("예상 {n} ·",{n:m.expect.slice(0,7)})+" " : "")+goalDate(cur.date)+(cur.milestone ? " · "+esc(cur.milestone) : "")+"</span></div>";
+    return "<div class=\"gt-row\"><span class=\"gt-sub\" title=\""+esc(m.name)+"\">"+esc(goalShort(m))+"</span><span class=\"gt-v\">"+goalRange(cur)+"</span><span class=\"gt-d\" title=\""+tx("직전 값 대비, 하한·상한의 중앙값 기준")+"\">"+goalDelta(prev, cur)+"</span><span class=\"gt-m\">"+(goalRest(m) ? esc(goalRest(m))+" · " : "")+(m.expect ? tx("예상 {n} ·",{n:m.expect.slice(0,7)})+" " : "")+tx("기준일 {d}",{d:goalDate(cur.date)})+(cur.milestone ? " · "+esc(cur.milestone) : "")+"</span>"+
+      (goalBasis(m) ? "<span class=\"gt-b\">"+tx("근거: {t}",{t:esc(goalBasis(m))})+"</span>" : "")+"</div>";
   };
   document.getElementById("goalTiles").innerHTML = groups.map(g=>{
     const weak = g.ms.filter(goalWeak).map(m=>m.note);

@@ -244,6 +244,10 @@ Object.assign(I18N_DICT.en, {
     "Couldn't load vault to-dos — {vaultErr}",
   "볼트 할 일 {n}개를 불러왔습니다.":
     "Loaded {n} vault {n:to-do|to-dos}.",
+  "기준일 {d}":
+    "as of {d}",
+  "근거: {t}":
+    "Basis: {t}",
   "첫 기록":
     "First entry",
   "변화 없음":

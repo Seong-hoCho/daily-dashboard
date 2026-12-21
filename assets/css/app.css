@@ -883,6 +883,7 @@ body[data-vault="off"] .vault-only{display:none !important}
 .gt-v{font:500 22px/1.15 var(--f-num);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
 .gt-d{font:500 12px/1.4 var(--f-num);color:var(--ink2)}
 .gt-m{font-size:11.5px;color:var(--ink3);flex-basis:100%}
+.gt-b{font-size:11.5px;line-height:1.45;color:var(--ink2);flex-basis:100%}
 .goal-chips{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 6px}
 .gchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);background:var(--card);border-radius:999px;padding:5px 11px;font-size:12px;color:var(--ink3)}
 .gchip[aria-pressed="true"]{border-color:var(--ink3);color:var(--ink);background:var(--paper)}
@@ -1035,7 +1036,7 @@ body[data-vault="off"] .vault-only{display:none !important}
 
 /* 12px 미만 글자 없음 */
 .mini,.due,.at,.pri,.synced,.hint,.close-note,.day-date,.legend span,.dl-kind,.streak,.bar-row .val,.tt-dur,
-.tt-task,.wlabel,.stat .l,.rv-hint,.goal-foot,.gt-m,.sleep-row .d,.ev-time,.ev-dday,li.ce .ce-time,li.vt .dday,
+.tt-task,.wlabel,.stat .l,.rv-hint,.goal-foot,.gt-m,.gt-b,.sleep-row .d,.ev-time,.ev-dday,li.ce .ce-time,li.vt .dday,
 li.vt .sec,.close-step .cs,.gm-list .gm-d,.t-meta .res,.vault-head .eyebrow,.lh::after,.wk-b,.wk-head,
 .carried,.boxlv,.tag,.card>h2 .count,.cal-dow div{font-size:max(12px,1em)}
 .cal-dow div,.lh::after,.tag,.carried,.boxlv{font-size:12px}

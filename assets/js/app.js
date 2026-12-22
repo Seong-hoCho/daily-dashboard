@@ -6164,6 +6164,13 @@ function download(blob, name){
 }
 
 /* ══ 설정 ═══════════════════════════════════════════════ */
+/* 앱 버전(assets/js/version.js의 APP_VERSION)과 이 앱이 요구하는 브리지 버전을 설정 맨 아래에 보여 준다 */
+function renderVersionInfo(){
+  const el = document.getElementById("appVersionInfo");
+  if (!el) return;
+  const v = (typeof APP_VERSION === "string" && APP_VERSION) ? APP_VERSION : "?";
+  el.textContent = tx("앱 {app} · Apps Script 브리지 v{bridge} 이상 필요", {app:v, bridge:BRIDGE_VERSION_REQUIRED});
+}
 function syncModeBoxes(){
   const m = document.getElementById("cfgMode").value;
   document.getElementById("boxScript").style.display = m==="script" ? "" : "none";
@@ -6188,7 +6195,7 @@ function openSheet(){
   ["pomoWork","pomoBreak","pomoLong","pomoEvery"].forEach(k=>{
     document.getElementById("cfg"+k[0].toUpperCase()+k.slice(1)).value = pomoMin(k);
   });
-  syncModeBoxes(); renderDeadlines(); renderCardCfg();
+  syncModeBoxes(); renderDeadlines(); renderCardCfg(); renderVersionInfo();
   document.getElementById("sheet").classList.add("on");
 }
 document.getElementById("cfgMode").addEventListener("change", syncModeBoxes);

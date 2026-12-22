@@ -2,7 +2,10 @@
 // 목적: 앱 설치(installability)를 위한 최소 요건 충족 + 오프라인일 때만 캐시로 대체.
 // 온라인이면 항상 네트워크 최신본을 우선한다 (캐시 때문에 갱신이 늦게 보이는 문제를 피하기 위함).
 
-const CACHE_NAME = "daily-dashboard-shell-v4";
+// 앱 버전(MAJOR.MINOR.PATCH)은 assets/js/version.js 한 곳에 있다. 버전을 올리면 이 파일이 가져오는 스크립트가
+// 바뀌므로 브라우저가 새 서비스워커를 설치하고, 캐시 이름도 바뀌어 오프라인 사본이 그 버전으로 새로 채워진다.
+importScripts("./assets/js/version.js");
+const CACHE_NAME = "daily-dashboard-shell-" + APP_VERSION;
 const SHELL_URL = "./daily-dashboard.html";
 // 본문이 외부 파일로 나뉘어 있어(CSP에서 인라인을 쓰지 않기 위해) 화면을 그리는 데 필요한 파일을 함께 보관한다.
 // 이 목록에 없는 같은 출처의 assets/js·assets/css 파일도 아래 fetch에서 받는 대로 캐시된다.
@@ -11,6 +14,7 @@ const SHELL_ASSETS = [
   "./assets/css/app.css",
   "./assets/js/sw-register.js",
   "./assets/js/i18n-en.js",
+  "./assets/js/version.js",
   "./assets/js/app.js",
 ];
 // 직접 호스팅하는 글꼴(assets/fonts/). woff2는 한 번 받으면 오프라인에서도 쓰도록 캐시 우선,

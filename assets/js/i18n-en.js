@@ -1992,3 +1992,8 @@ Object.assign(I18N_DICT.en, {
   "카드를 기본 배치로 되돌렸습니다.": "Cards are back to the default layout.",
   "'{name}' 카드를 숨겨 두었습니다. 설정의 '카드 구성'에서 켤 수 있습니다.": "The '{name}' card is hidden. Turn it on under Cards in Settings.",
 });
+/* 버전 표시 (설정 > 데이터 아래) */
+Object.assign(I18N_DICT.en, {
+  "버전": "Version",
+  "앱 {app} · Apps Script 브리지 v{bridge} 이상 필요": "App {app} · needs Apps Script bridge v{bridge} or newer",
+});

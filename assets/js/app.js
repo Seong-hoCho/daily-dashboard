@@ -2991,7 +2991,9 @@ function trSubjects(){
   return out;
 }
 /* 과목을 차례로 고르는 목록 — 1단계는 시험(또는 시험 구분이 없는 과목)을 Tasks.md 섹션별로, 2단계는 그 시험의 과목.
-   Tasks.md에 없는 최근 기록의 과목과 섹션 바로 아래 할 일은 '그 밖'에, 지금 값(extra)이 어디에도 없으면 그것도 거기에 넣는다 */
+   Tasks.md에 없는 최근 기록의 과목은 '그 밖'에, 지금 값(extra)이 어디에도 없으면 그것도 거기에 넣는다.
+   ### 가 있는 섹션의 이름(섹션 바로 아래 할 일의 과목)은 묶음 제목과 겹쳐 두 번 보이므로,
+   지금 값이거나 최근 기록에 있을 때만 제 묶음 안에 넣는다 */
 function subjSteps(extra){
   const groups = [], kids = {}, seen = [];
   const add = (label, name)=>{
@@ -3005,8 +3007,14 @@ function subjSteps(extra){
     if (lv[1] && k.indexOf(lv[1]) < 0) k.push(lv[1]);
   };
   trHeadSubjects().forEach(g=>g.names.forEach(n=>add(g.label, n)));
-  const gone = tx("삭제된 과목");
-  trSubjects().concat(extra || []).forEach(n=>{ if (n !== gone) add(tx("그 밖"), n); });
+  const gone = tx("삭제된 과목"), from = addDays(today(), -30), secs = {};
+  vaultHeadings().forEach(h=>{ if (h.subsections.length) secs[trCleanHead(h.section)] = h.section; });
+  const used = n=>n === extra || S.sessions.some(x=>x.date >= from && sessParts(x).some(p=>p.subject === n));
+  trSubjects().concat(extra || []).forEach(n=>{
+    if (n === gone) return;
+    if (!Object.hasOwn(secs, n)) add(tx("그 밖"), n);
+    else if (used(n)) add(secs[n], n);
+  });
   return { groups, kids };
 }
 /* 두 고르기 칸의 내용. typed면 1단계는 '직접 입력…'이고 2단계는 없다. top: 고른 1단계, kids: 2단계 목록 */

@@ -182,10 +182,17 @@ li.done .t-text{color:var(--ink3);text-decoration:line-through}
 #todayBars .bar-row{grid-template-columns:112px 1fr 46px}
 .bar-row.lv1 .name,.ins-subj .lv1 .ins-sn{color:var(--ink);font-weight:500}
 .bar-row.lv2 .name,.ins-subj .lv2 .ins-sn{padding-left:12px}
-.bar-row.lv3 .name,.ins-subj .lv3 .ins-sn{padding-left:24px}
-.bar-row.lv2 .track,.bar-row.lv3 .track{height:5px}
+.bar-row.lv2 .track{height:5px}
 .bar-row.lv2 .fill,.ins-subj .lv2 .ins-tb i{opacity:.7}
-.bar-row.lv3 .fill,.ins-subj .lv3 .ins-tb i{opacity:.45}
+/* 세부 과목: 하나면 이름에 붙고(좁으면 › 뒤에서 줄을 바꾼다), 둘 이상이면 막대 아래 작은 글씨 */
+.bar-row .name:has(.sub1),.ins-sn:has(.sub1){white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}
+.sub1{display:inline-block;max-width:100%}
+.bar-row,.ins-subj li{row-gap:2px}
+.subs{grid-column:1/-1;font-size:11.5px;line-height:1.5;color:var(--ink2)}
+.subs>span{display:inline-block}
+.subs b,.ins-subj .subs b{font-family:var(--f-num);font-size:inherit;font-weight:400}
+.subs .gone{color:var(--ink3);font-style:italic}
+.lv2>.subs{padding-left:12px}
 .ins-sn.gone{color:var(--ink3);font-style:italic}
 .fill{height:100%;background:var(--accent);border-radius:20px}
 .fill.gone{background:var(--ink3)}

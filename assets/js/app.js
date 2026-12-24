@@ -2938,7 +2938,7 @@ function subjTree(list){
     [lv[1] || (sub ? null : ""), sub].forEach((name, i)=>{
       if (name === null || (i && !name && !subsOf(nm).length)) return;
       if (!i && !name && subsOf(nm).length) return;
-      node = at(node.kids, name || (i ? tx("세부 미지정") : tx("과목 미지정")), !name); node[k] += m;
+      node = at(node.kids, name || (i ? tx("세부 미지정") : tx("과목 미지정")), !name); node[k] += m; if (i) node.sub = true;
     });
   }));
   const tidy = arr=>{
@@ -2947,9 +2947,19 @@ function subjTree(list){
   };
   return tidy(top);
 }
-/* 나무를 줄 목록으로 — lv 1~3 */
+/* 막대 줄 목록 — 시험(lv 1)과 과목(lv 2)까지만 막대를 그린다. 세부 과목은 과목과 같은 시간을 두 번 그리게 되므로
+   하나뿐이면 이름에 붙이고(only: '과목 › 세부'), 둘 이상이면 막대 아래 작은 글씨(subs)로 보인다. */
 function subjRows(tree, lv){
-  return tree.reduce((a,n)=>a.concat([Object.assign({ lv: lv||1 }, n)], subjRows(n.kids, (lv||1)+1)), []);
+  return tree.reduce((a,n)=>{
+    const subs = n.kids.filter(y=>y.sub), named = subs.some(y=>!y.gone);
+    return a.concat([Object.assign({ lv: lv||1 }, n, { only: named && subs.length === 1 ? subs[0].name : "", subs: named && subs.length > 1 ? subs : [] })],
+      subjRows(n.kids.filter(y=>!y.sub), (lv||1)+1));
+  }, []);
+}
+function subjRowName(x){ return esc(x.name)+(x.only ? ' › <span class="sub1">'+esc(x.only)+'</span>' : ""); }
+/* 세부 과목 줄. extra(y)는 시간 뒤에 붙일 글(주간 분석의 지난주 비교) */
+function subjSubLine(x, extra){
+  return x.subs.length ? '<div class="subs">'+x.subs.map(y=>'<span'+(y.gone ? ' class="gone"' : '')+'>'+esc(y.name)+' <b>'+fmtClock(y.min)+'</b>'+(extra ? extra(y) : "")+'</span>').join(" · ")+'</div>' : "";
 }
 /* 시간 추적 '과목' 고르기 목록 — Tasks.md 제목 구조 그대로: ### 가 있는 섹션은 ### 들을,
    ### 가 없는 섹션은 섹션 이름 하나를 과목으로 본다(trTaskSubject와 같은 규칙) */
@@ -3738,9 +3748,9 @@ function barSet(elId, from, to){
   if(!tree.length){ el.innerHTML = "<div class=\"empty\">"+tx("아직 기록이 없습니다.")+"</div>"; return; }
   const max = tree[0].min;
   el.innerHTML = subjRows(tree).map(x=>
-    '<div class="bar-row lv'+x.lv+'"><div class="name'+(x.gone?" gone":"")+'" title="'+esc(x.name)+'">'+esc(x.name)+'</div>'+
+    '<div class="bar-row lv'+x.lv+'"><div class="name'+(x.gone?" gone":"")+'" title="'+esc(subjFull(x.name, x.only))+'">'+subjRowName(x)+'</div>'+
     '<div class="track"><div class="fill'+(x.gone?" gone":"")+'" data-sw="'+Math.max(3,(x.min/max)*100)+'"></div></div>'+
-    '<div class="val">'+fmtClock(x.min)+'</div></div>').join("");
+    '<div class="val">'+fmtClock(x.min)+'</div>'+subjSubLine(x)+'</div>').join("");
   applySizes(el);
 }
 
@@ -6030,8 +6040,9 @@ function renderInsight(){
   const sMax = Math.max(1, ...D.subj.map(x=>x.min));
   document.getElementById("insSubj").innerHTML = D.subj.length ? subjRows(D.subj.slice(0,6)).map(x=>{
     const d = x.min - x.prev;
-    return "<li class=\"lv"+x.lv+"\"><span class=\"ins-sn"+(x.gone?" gone":"")+"\">"+esc(x.name)+"</span><span class=\"ins-tb\"><i data-sw=\""+Math.round(x.min/sMax*100)+"\"></i></span>"+
-    "<b class=\"mono\">"+fmtClock(x.min)+"</b><span class=\"mini ins-d"+(d>0?" up":d<0?" down":"")+"\">"+(d ? insSign(d) : "±0")+"</span></li>"; }).join("")
+    return "<li class=\"lv"+x.lv+"\"><span class=\"ins-sn"+(x.gone?" gone":"")+"\" title=\""+esc(subjFull(x.name, x.only))+"\">"+subjRowName(x)+"</span><span class=\"ins-tb\"><i data-sw=\""+Math.round(x.min/sMax*100)+"\"></i></span>"+
+    "<b class=\"mono\">"+fmtClock(x.min)+"</b><span class=\"mini ins-d"+(d>0?" up":d<0?" down":"")+"\">"+(d ? insSign(d) : "±0")+"</span>"+
+    subjSubLine(x, y=>" ("+(y.min-y.prev ? insSign(y.min-y.prev) : "±0")+")")+"</li>"; }).join("")
     : "<li class=\"mini\">"+esc(tx("이 주 공부 기록 없음"))+"</li>";
   insSizes(document.getElementById("insSubj"));
   /* 생활 리듬 */
@@ -6055,8 +6066,10 @@ function insText(){
   lines.push("## "+tx("주간 분석")+" "+D.ws+" ~ "+D.we);
   const strip = h=>h.replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'");
   insKeys(D).forEach(k=>lines.push("- "+strip(k.html)));
-  /* 아래 단계는 괄호로: 시험 A 3:00 (수학 2:00 [대수 1:00, 해석 1:00], 영어 1:00) */
+  /* 아래 단계는 괄호로: 시험 A 3:00 (수학 2:00 [대수 1:00, 해석 1:00], 영어 › 독해 1:00) */
   const subText = (arr, lv)=>arr.filter(x=>x.min).map(x=>{
+    const ks = x.kids.filter(y=>y.min);
+    if (ks.length === 1 && ks[0].sub) return subjFull(x.name, ks[0].gone ? "" : ks[0].name)+" "+fmtClock(x.min);
     const t = subText(x.kids, lv+1); return x.name+" "+fmtClock(x.min)+(t ? (lv === 1 ? " ("+t+")" : " ["+t+"]") : ""); }).join(", ");
   if (D.subj.length) lines.push("- "+tx("과목별")+": "+subText(D.subj, 1));
   const avgSl = D.sl.length ? D.sl.reduce((a,b)=>a+b,0)/D.sl.length : null;

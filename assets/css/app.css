@@ -952,7 +952,11 @@ body[data-vault="off"] .vault-only{display:none !important}
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .seg button:disabled{opacity:.6}
 .tr-picks{display:flex;gap:8px;min-width:0}
-#trSubjPick{flex:0 0 34%;min-width:0}
+/* 시험 → 과목 고르기 — 2단계가 없으면 1단계가 한 줄을 다 쓴다 */
+.tr-levels{display:flex;gap:8px}
+.tr-levels select{flex:1 1 0;min-width:0;text-overflow:ellipsis}
+.tr-levels select[hidden],.tr-fields #trSubject[hidden],.tt-edit [hidden]{display:none}
+.tr-levels:not(:has(select:not([hidden]))){display:none}
 #trPick{flex:1 1 auto;min-width:0;width:100%}
 .tr-fields #trSubject{flex:0 0 34%;min-width:0}
 .tr-clock{border:1px solid var(--rule);border-radius:var(--r);padding:14px 16px;background:var(--paper);text-align:center}
@@ -974,9 +978,10 @@ body[data-vault="off"] .vault-only{display:none !important}
 .tt-edit input{min-width:0}
 .tt-edit .tt-e-subj{flex:1 1 34%}
 .tt-edit .tt-e-range{flex:1 1 34%;font-family:var(--f-num)}
-.tt-edit .tt-e-sub{flex:1 1 100%;min-width:0}
-.tt-edit .tt-e-sub[hidden],.tr-subs[hidden]{display:none}
-.tr-subs{display:flex;gap:6px;flex-wrap:wrap}
+.tr-subs[hidden]{display:none}
+.tr-subs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tr-subs .mini{margin-right:2px}
+.tt-edit select{flex:1 1 34%;min-width:0;text-overflow:ellipsis}
 .tt-edit .tt-e-task{flex:1 1 100%}
 .tt-edit .tt-e-btns{display:flex;gap:6px;margin-left:auto}
 .pomo-cfg{gap:10px;flex-wrap:wrap}
@@ -986,7 +991,6 @@ body[data-vault="off"] .vault-only{display:none !important}
   /* 1fr = minmax(auto,1fr)이면 긴 할 일 이름(줄바꿈 안 함)만큼 칸이 넓어져 화면 밖으로 나간다 — 0부터 */
   .tr-wrap{grid-template-columns:minmax(0,1fr);gap:6px}
   .tr-picks{flex-direction:column}
-  #trSubjPick{flex:none;width:100%}
   .tr-time{font-size:44px}
 }
 

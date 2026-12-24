@@ -2001,6 +2001,9 @@ Object.assign(I18N_DICT.en, {
 Object.assign(I18N_DICT.en, {
   "세부 과목": "Sub-subject",
   "과목 미지정": "Subject not set",
+  "시험 · 과목 고르기": "Pick an exam or subject",
+  "시험 또는 과목": "Exam or subject",
+  "그 밖": "Other",
   "세부 미지정": "Sub-subject not set",
   "자동: {sub}": "Auto: {sub}",
   "수학: 대수학(대수), 해석학(해석, 미적분)": "Math: Algebra(algebra), Analysis(analysis, calculus)",

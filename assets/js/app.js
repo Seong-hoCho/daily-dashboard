@@ -2926,6 +2926,36 @@ function trSubjects(){
   S.sessions.filter(x=>x.date>=from).sort((a,b)=>(b.at||"").localeCompare(a.at||"")).forEach(x=>add(subjName(x)));
   return out;
 }
+/* 과목을 차례로 고르는 목록 — 1단계는 시험(또는 시험 구분이 없는 과목)을 Tasks.md 섹션별로, 2단계는 그 시험의 과목.
+   Tasks.md에 없는 최근 기록의 과목과 섹션 바로 아래 할 일은 '그 밖'에, 지금 값(extra)이 어디에도 없으면 그것도 거기에 넣는다 */
+function subjSteps(extra){
+  const groups = [], kids = {}, seen = [];
+  const add = (label, name)=>{
+    const lv = subjLevels(name); if (!lv[0]) return;
+    if (seen.indexOf(lv[0]) < 0){
+      seen.push(lv[0]);
+      let g = groups.find(x=>x.label === label); if (!g){ g = { label, tops:[] }; groups.push(g); }
+      g.tops.push(lv[0]);
+    }
+    const k = kids[lv[0]] = kids[lv[0]] || [];
+    if (lv[1] && k.indexOf(lv[1]) < 0) k.push(lv[1]);
+  };
+  trHeadSubjects().forEach(g=>g.names.forEach(n=>add(g.label, n)));
+  const gone = tx("삭제된 과목");
+  trSubjects().concat(extra || []).forEach(n=>{ if (n !== gone) add(tx("그 밖"), n); });
+  return { groups, kids };
+}
+/* 두 고르기 칸의 내용. typed면 1단계는 '직접 입력…'이고 2단계는 없다. top: 고른 1단계, kids: 2단계 목록 */
+function subjStepHtml(subject, typed){
+  const st = subjSteps(typed ? "" : subject), lv = subjLevels(subject), top = typed ? "" : lv[0], kids = (top && st.kids[top]) || [];
+  const opt = (v, t, on)=>'<option value="'+esc(v)+'"'+(on ? " selected" : "")+'>'+esc(t)+'</option>';
+  return { any: st.groups.length > 0, kids,
+    one: opt("", tx("시험 · 과목 고르기"), !typed && !top)+
+      st.groups.map(g=>'<optgroup label="'+esc(g.label)+'">'+g.tops.map(n=>opt(n, n, n === top)).join("")+'</optgroup>').join("")+
+      opt("__type", tx("직접 입력…"), typed),
+    two: kids.length ? opt("", tx("과목 고르기"), !lv[1])+kids.map(n=>opt(n, n, n === lv[1])).join("") : "" };
+}
+function subjJoin(top, sub){ return sub ? top + " — " + sub : top; }
 
 function trLoad(){
   try{ const raw = localStorage.getItem(TR_KEY); trRun = raw ? JSON.parse(raw) : null; }catch(e){ trRun = null; }
@@ -3144,18 +3174,16 @@ function renderTrPick(){
   if (keep && sel.querySelector('option[value="'+CSS.escape(keep)+'"]')) sel.value = keep;
   document.getElementById("trSubjectList").innerHTML = trSubjects().map(n=>'<option value="'+esc(n)+'"></option>').join("");
   const subj = document.getElementById("trSubject").value.trim();
-  const sp = document.getElementById("trSubjPick");
-  const heads = trHeadSubjects();
-  setHtmlIfChanged(sp, '<option value="">'+(heads.length ? tx("과목 고르기") : tx("Tasks.md 과목 없음"))+'</option>'+
-    heads.map(g=>'<optgroup label="'+esc(g.label)+'">'+g.names.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join("")+'</optgroup>').join("")+
-    (heads.length ? "<option value=\"__type\">"+tx("직접 입력…")+"</option>" : ""));
-  const inHeads = !!subj && heads.some(g=>g.names.indexOf(subj) > -1);
-  if (subj && !inHeads) trSubjTyped = true;
-  sp.value = inHeads ? subj : (trSubjTyped && heads.length ? "__type" : "");
-  /* 모바일은 과목 칸을 하나만 보인다 — 고를 과목이 없으면 입력칸, 직접 입력을 골랐으면 둘 다 */
-  document.getElementById("cardTime").dataset.subj = !heads.length ? "type" : (trSubjTyped ? "both" : "pick");
+  /* 시험 → 과목 차례로 고르기. 입력칸(#trSubject)은 늘 값의 원본이고 '직접 입력…'일 때만 보인다 */
+  const one = document.getElementById("trLv1"), two = document.getElementById("trLv2");
+  const h = subjStepHtml(subj, trSubjTyped);
+  const typed = trSubjTyped || !h.any;   /* 고를 과목이 하나도 없으면 입력칸만 */
+  one.hidden = !h.any; two.hidden = typed || !h.kids.length;
+  setHtmlIfChanged(one, h.one); setHtmlIfChanged(two, h.two);
+  one.value = typed ? "__type" : subjLevels(subj)[0]; two.value = typed ? "" : (subjLevels(subj)[1] || "");
+  document.getElementById("trSubject").hidden = !typed;
   document.getElementById("trTaskList").innerHTML = trOpenTasks()
-    .filter(x=>!subj || trTaskSubject(x) === subj)
+    .filter(x=>!subj || trTaskSubject(x) === subj || subjLevels(trTaskSubject(x))[0] === subj)
     .map(x=>'<option value="'+esc(trTaskText(x))+'"></option>').join("");
 }
 function renderTracker(){
@@ -3192,7 +3220,7 @@ function renderTrSubs(){
   const subject = canonSubject(document.getElementById("trSubject").value.trim()), subs = subsOf(subject);
   box.hidden = !subs.length;
   const on = subPick(subject, document.getElementById("trTask").value, trSub);
-  setHtmlIfChanged(box, subs.map(x=>'<button type="button" class="wchip'+(x.name === on ? " on" : "")+'" data-sub="'+esc(x.name)+'" aria-pressed="'+(x.name === on)+'">'+esc(x.name)+'</button>').join(""));
+  setHtmlIfChanged(box, '<span class="mini">'+esc(tx("세부 과목"))+'</span>'+subs.map(x=>'<button type="button" class="wchip'+(x.name === on ? " on" : "")+'" data-sub="'+esc(x.name)+'" aria-pressed="'+(x.name === on)+'">'+esc(x.name)+'</button>').join(""));
 }
 document.getElementById("trSubs").addEventListener("click", e=>{
   const b = e.target.closest("[data-sub]"); if (!b) return;
@@ -3213,6 +3241,7 @@ function trSyncRun(){
 /* Tasks.md 항목을 골랐을 때 — 과목·할 일 칸을 채우고 완료 표시 연결을 붙인다 */
 function trChoose(x){
   trPicked = { id: x.id || null, line: x.line, raw: x.raw, text: trTaskText(x), subject: trTaskSubject(x) };
+  trSubjTyped = false;
   document.getElementById("trSubject").value = trTaskSubject(x);
   document.getElementById("trTask").value = trPicked.text;
   trSub = "";
@@ -3225,21 +3254,27 @@ document.getElementById("trPick").addEventListener("change", e=>{
   if (x) trChoose(x);
 });
 document.getElementById("trSubject").addEventListener("input", ()=>{ trSub = ""; renderTrPick(); trSyncRun(); renderTrRecent(); renderTrSubs(); });
-document.getElementById("trSubjPick").addEventListener("change", e=>{
-  const v = e.target.value; if (!v) return;
-  if (v === "__type"){
-    trSubjTyped = true; renderTrPick();
-    document.getElementById("trSubject").focus();
-    return;
-  }
+/* 고르기 칸에서 과목을 바꾼다 — 다른 과목의 할 일을 골라 둔 상태면 그 연결과 할 일 칸을 비운다 */
+function trSetSubject(v){
   trSubjTyped = false; trSub = "";
   document.getElementById("trSubject").value = v;
-  /* 다른 과목의 할 일을 골라 둔 상태면 그 연결과 할 일 칸을 비운다 */
   if (trPicked && trPicked.subject !== v){
     trPicked = null; document.getElementById("trPick").value = ""; document.getElementById("trTask").value = "";
   }
-  trSyncRun(); renderTrPick(); renderTrSubs();
-  document.getElementById("trTask").focus();
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
+}
+document.getElementById("trLv1").addEventListener("change", e=>{
+  const v = e.target.value;
+  if (v === "__type"){
+    trSubjTyped = true; renderTrPick();
+    const el = document.getElementById("trSubject"); el.focus(); el.select();
+    return;
+  }
+  trSetSubject(v);
+  const two = document.getElementById("trLv2"); if (!two.hidden) two.focus();
+});
+document.getElementById("trLv2").addEventListener("change", e=>{
+  trSetSubject(subjJoin(document.getElementById("trLv1").value, e.target.value));
 });
 document.getElementById("trTask").addEventListener("input", e=>{
   /* 고른 항목과 글자가 달라지면 직접 입력으로 본다 — 완료 표시 연결을 끊는다 */
@@ -3296,6 +3331,7 @@ document.getElementById("trRecent").addEventListener("click", e=>{
   const x = w.task ? trOpenTasks().find(y=>trTaskText(y) === w.task && trTaskSubject(y) === w.subject) : null;
   if (x){ trChoose(x); if (w.sub){ trSub = w.sub; trSyncRun(); renderTrRecent(); renderTrSubs(); } return; }
   trPicked = null; document.getElementById("trPick").value = "";
+  trSubjTyped = false;
   document.getElementById("trSubject").value = w.subject;
   document.getElementById("trTask").value = w.task;
   trSub = w.sub;
@@ -3360,6 +3396,7 @@ document.getElementById("trSheetList").addEventListener("click", e=>{
   const so = e.target.closest("[data-subj-only]");
   if (so){
     trPicked = null; document.getElementById("trPick").value = "";
+    trSubjTyped = false;
     document.getElementById("trSubject").value = so.dataset.subjOnly;
     document.getElementById("trTask").value = ""; trSub = "";
     trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); closeTrSheet(); return;
@@ -3411,6 +3448,16 @@ function ttSubOpts(){
   return '<option value="">'+esc(auto ? tx("자동: {sub}",{sub:auto}) : tx("세부 미지정"))+'</option>'+
     subsOf(subj).map(x=>'<option value="'+esc(x.name)+'"'+(x.name === ttEdit.sub ? " selected" : "")+'>'+esc(x.name)+'</option>').join("");
 }
+function ttSubHtml(){
+  return '<select class="tt-e-sub" data-f="sub" aria-label="'+esc(tx("세부 과목"))+'"'+(subsOf(canonSubject(ttEdit.subject.trim())).length ? "" : " hidden")+'>'+ttSubOpts()+'</select>';
+}
+function ttTyped(){ return !!ttEdit.typed || !subjSteps(ttEdit.subject).groups.length; }
+/* 고치기 줄의 시험 · 과목 칸 — 위 입력칸과 같은 방식 */
+function ttStepHtml(){
+  const h = subjStepHtml(ttEdit.subject.trim(), !!ttEdit.typed);
+  return '<select class="tt-e-lv1" data-f="lv1" aria-label="'+esc(tx("시험 또는 과목"))+'"'+(h.any ? "" : " hidden")+'>'+h.one+'</select>'+
+    '<select class="tt-e-lv2" data-f="lv2" aria-label="'+esc(tx("과목"))+'"'+(!ttEdit.typed && h.kids.length ? "" : " hidden")+'>'+h.two+'</select>';
+}
 function ttSubSync(){
   const el = document.querySelector("#ttList .tt-e-sub"); if (!el) return;
   el.innerHTML = ttSubOpts(); el.hidden = !subsOf(canonSubject(ttEdit.subject.trim())).length;
@@ -3427,7 +3474,7 @@ function renderTimetable(){
   list.innerHTML = rows.length ? rows.map(x=>{
     const name = subjName(x);
     if (ttEdit && ttEdit.id === x.id){
-      return "<div class=\"tt-edit\" data-id=\""+x.id+"\"><input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\"><input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><select class=\"tt-e-sub\" data-f=\"sub\" aria-label=\""+tx("세부 과목")+"\""+(subsOf(canonSubject(ttEdit.subject.trim())).length ? "" : " hidden")+">"+ttSubOpts()+"</select><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
+      return "<div class=\"tt-edit\" data-id=\""+x.id+"\">"+ttStepHtml()+"<input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\"" + (ttTyped() ? "" : " hidden")+" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\">"+ttSubHtml()+"<input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
     }
     return "<div class=\"tt-row\" data-id=\""+x.id+"\"><span class=\"tt-time\">"+x.startTime+"–"+x.endTime+"</span><span class=\""+"tt-subj"+(name && name!==tx("삭제된 과목")?"":" gone")+"\">"+esc(name ? subjFull(name, sessSub(x)) : tx("과목 없음"))+(x.task ? '<span class="tt-task">'+esc(x.task)+'</span>' : '')+"</span><span class=\"tt-dur\">"+(x.mode==="pomo" ? "<span class=\"tt-pomo\" title=\""+tx("포모도로")+"\">P</span>" : '')+fmtHM(x.minutes)+"</span><button class=\"icon-btn\" data-act=\"editsess\" title=\""+tx("수정")+"\" aria-label=\""+tx("수정")+"\">✎</button><button class=\"icon-btn\" data-act=\"delsess\" title=\""+tx("삭제")+"\" aria-label=\""+tx("삭제")+"\">×</button></div>";
   }).join("") : "<div class=\"empty\">"+tx("이 날짜에 기록된 시간이 없습니다.")+"</div>";
@@ -3471,6 +3518,15 @@ function saveSessEdit(){
 }
 document.getElementById("ttList").addEventListener("input", e=>{
   const f = e.target.dataset && e.target.dataset.f;
+  if (ttEdit && (f === "lv1" || f === "lv2")){
+    const one = document.querySelector("#ttList .tt-e-lv1").value;
+    ttEdit.typed = one === "__type";
+    if (!ttEdit.typed){ ttEdit.subject = f === "lv1" ? one : subjJoin(one, e.target.value); ttEdit.sub = ""; }
+    renderTimetable();
+    const to = document.querySelector("#ttList "+(ttEdit.typed ? ".tt-e-subj" : f === "lv1" && !document.querySelector("#ttList .tt-e-lv2").hidden ? ".tt-e-lv2" : ".tt-e-"+f));
+    if (to) to.focus();
+    return;
+  }
   if (ttEdit && f){ ttEdit[f] = e.target.value; if (f === "subject" || f === "task") ttSubSync(); }
 });
 document.getElementById("ttList").addEventListener("keydown", e=>{
@@ -4194,6 +4250,7 @@ function dayStart(b){
     const key = first.toLowerCase();
     trHeadSubjects().some(g=>g.names.some(n=>{ if (n.toLowerCase().indexOf(key) === 0){ subj = n; return true; } return false; }));
   }
+  trSubjTyped = false;
   document.getElementById("trSubject").value = subj;
   document.getElementById("trTask").value = b.title;
   trPicked = null; trSub = ""; const pk = document.getElementById("trPick"); if (pk) pk.value = "";

@@ -347,16 +347,19 @@
             <button type="button" class="ghost sm vault-only" id="trOpenPick" aria-haspopup="dialog">Tasks.md에서 고르기</button>
           </div>
           <div class="tr-picks">
-            <select id="trSubjPick" class="vault-only" aria-label="Tasks.md 과목·주제에서 고르기"><option value="">과목 고르기</option></select>
             <select id="trPick" class="vault-only" aria-label="Tasks.md 미완료 항목에서 고르기"><option value="">Tasks.md 불러오는 중…</option></select>
           </div>
+          <div class="tr-levels">
+            <select id="trLv1" aria-label="시험 또는 과목" hidden></select>
+            <select id="trLv2" aria-label="과목" hidden></select>
+          </div>
+          <div class="tr-subs" id="trSubs" role="group" aria-label="세부 과목" hidden></div>
           <div class="row form-row tr-fields">
             <input type="text" id="trSubject" list="trSubjectList" placeholder="과목" aria-label="과목" autocomplete="off">
             <datalist id="trSubjectList"></datalist>
             <input type="text" id="trTask" list="trTaskList" class="grow" placeholder="할 일 (직접 입력 가능)" aria-label="할 일" autocomplete="off">
             <datalist id="trTaskList"></datalist>
           </div>
-          <div class="tr-subs" id="trSubs" role="group" aria-label="세부 과목" hidden></div>
           <div class="tr-recent" id="trRecent" role="group" aria-label="최근에 한 공부"></div>
           <div class="tr-clock" id="trClock" data-state="idle">
             <div class="tr-phase" id="trPhase">스톱워치</div>

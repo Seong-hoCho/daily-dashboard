@@ -1997,3 +1997,13 @@ Object.assign(I18N_DICT.en, {
   "버전": "Version",
   "앱 {app} · Apps Script 브리지 v{bridge} 이상 필요": "App {app} · needs Apps Script bridge v{bridge} or newer",
 });
+/* 시험 → 과목 → 세부 과목 */
+Object.assign(I18N_DICT.en, {
+  "세부 과목": "Sub-subject",
+  "과목 미지정": "Subject not set",
+  "세부 미지정": "Sub-subject not set",
+  "자동: {sub}": "Auto: {sub}",
+  "수학: 대수학(대수), 해석학(해석, 미적분)": "Math: Algebra(algebra), Analysis(analysis, calculus)",
+  "한 줄에 한 과목씩 '과목: 세부 과목(찾을 말)' 꼴로 적습니다. 기록의 할 일 글에 그 말이 있으면 세부 과목으로 나누고, 지난 기록에도 바로 적용됩니다. 과목 이름에 ' — '가 있으면 앞을 시험, 뒤를 과목으로 봅니다.":
+    "One subject per line, as 'Subject: Sub-subject(words to look for)'. A log goes under a sub-subject when its to-do text contains one of the words, and past logs are sorted right away too. If a subject name contains ' — ', the part before it is the exam and the part after it is the subject.",
+});

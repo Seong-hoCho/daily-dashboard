@@ -356,6 +356,7 @@
             <input type="text" id="trTask" list="trTaskList" class="grow" placeholder="할 일 (직접 입력 가능)" aria-label="할 일" autocomplete="off">
             <datalist id="trTaskList"></datalist>
           </div>
+          <div class="tr-subs" id="trSubs" role="group" aria-label="세부 과목" hidden></div>
           <div class="tr-recent" id="trRecent" role="group" aria-label="최근에 한 공부"></div>
           <div class="tr-clock" id="trClock" data-state="idle">
             <div class="tr-phase" id="trPhase">스톱워치</div>
@@ -625,6 +626,11 @@
         <label class="mini">긴 휴식 간격(회) <input type="number" id="cfgPomoEvery" min="2" max="8" step="1"></label>
       </div>
       <div class="hint">시간 추적에서 '포모도로'를 고르면 집중 구간마다 기록이 남고, 끝날 때 소리·진동으로 알립니다.</div>
+    </div>
+    <div class="field">
+      <label for="cfgSubjSubs">세부 과목</label>
+      <textarea id="cfgSubjSubs" rows="3" maxlength="1000" spellcheck="false" placeholder="수학: 대수학(대수), 해석학(해석, 미적분)"></textarea>
+      <div class="hint">한 줄에 한 과목씩 '과목: 세부 과목(찾을 말)' 꼴로 적습니다. 기록의 할 일 글에 그 말이 있으면 세부 과목으로 나누고, 지난 기록에도 바로 적용됩니다. 과목 이름에 ' — '가 있으면 앞을 시험, 뒤를 과목으로 봅니다.</div>
     </div>
 
     <h4 class="sheet-group">시험·마감 D-day</h4>

@@ -293,7 +293,8 @@ const DEFAULTS = {
      vaultEnabled는 일부러 기본값에 넣지 않는다: 값이 없으면(이 설정이 생기기 전부터 쓰던
      사람) 브리지가 있을 때 예전처럼 켜진 것으로 본다. 새로 연결하는 사람은 설정에서
      체크하기 전까지 꺼져 있다(설정을 닫을 때 항상 true/false로 저장된다). */
-  vaultDefaultSection:"일반", vaultSubjectSection:"학업"
+  vaultDefaultSection:"일반", vaultSubjectSection:"학업",
+  subjSubs:""   /* 세부 과목 — 한 줄에 한 과목 "과목: 세부(찾을 말), 세부". 과목 구성은 개인 정보라 코드에 기본값을 두지 않는다 */
   /* lang(언어)도 일부러 기본값에 넣지 않는다: 값이 없으면 이 기기에 정해 둔 언어, 없으면 예전 사용자는 한국어·새 사용자는
      브라우저 언어로 정한다(i18nResolve). 설정을 닫을 때 한국어/영어 중 고른 값이 저장된다. */
 };
@@ -2766,6 +2767,7 @@ document.getElementById("todoTomorrow").addEventListener("click", ()=>{
 const TR_KEY = "dd-tracker";
 let trRun = null;        /* { mode, subject, task, link, start, phase, phaseStart, phaseEnd, round } */
 let trPicked = null;     /* Tasks.md에서 고른 항목 { id, line, raw, text } — 할 일 칸을 고치면 끊는다 */
+let trSub = "";          /* 손으로 고른 세부 과목 — 비어 있으면 할 일 글에서 찾는다 */
 let trTick = null, trLast = null;
 
 /* 기록(세션)의 과목 이름 — 새 기록은 subject 글자, 옛 기록은 subjectId */
@@ -2820,6 +2822,81 @@ function canonSessions(){
   if (n) save();
   return n;
 }
+/* ── 3단계 분류: 시험 → 과목 → 세부 과목 ──
+   1·2단계는 과목 이름의 ' — '로 나눈다('시험 A — 수학' → 시험 A / 수학). ' — '가 없으면 1단계뿐이다.
+   3단계는 설정(S.settings.subjSubs)에 적은 세부 과목이고, 기록의 할 일 글에서 찾는다.
+   기록의 subject·task는 바꾸지 않고 볼 때마다 계산한다 — 옛 기록도 그대로 나뉘고, 설정을 고치면 다시 나뉜다.
+   손으로 고른 세부 과목만 기록에 sub로 남기며, 이것이 할 일 글보다 먼저다. */
+function subjLevels(name){
+  const p = String(name||"").split(/\s+[—–]\s+/).map(x=>x.trim()).filter(Boolean);
+  return p.length < 2 ? [String(name||"").trim()] : [p[0], p.slice(1).join(" — ")];
+}
+let subDefsSrc = null, subDefsMemo = [];
+/* "과목: 세부(말, 말), 세부" → [{ key, subs:[{ name, words }] }]. 세부 이름 자체도 찾을 말이다 */
+function subDefs(){
+  const src = String(S.settings.subjSubs||"");
+  if (src === subDefsSrc) return subDefsMemo;
+  const out = [];
+  src.split(/\n/).forEach(line=>{
+    const m = line.match(/^\s*([^:：]+)[:：](.+)$/); if (!m) return;
+    const subs = [], re = /([^,，()（）]+)(?:[(（]([^)）]*)[)）])?/g;
+    let x;
+    while ((x = re.exec(m[2]))){
+      const name = x[1].trim(); if (!name || subs.some(y=>y.name === name)) continue;
+      subs.push({ name, words: [name].concat((x[2]||"").split(/[,，]/)).map(w=>w.trim().toLowerCase()).filter(Boolean) });
+    }
+    if (subs.length) out.push({ key: subjNorm(m[1]), subs });
+  });
+  subDefsSrc = src; subDefsMemo = out;
+  return out;
+}
+/* 이 과목의 세부 과목 목록 — 설정에는 전체 이름('시험 A — 수학')이나 과목 이름('수학')으로 적는다 */
+function subsOf(subject){
+  if (!subject) return [];
+  const full = subjNorm(subject), last = subjNorm(subjLevels(subject).slice(-1)[0]);
+  const d = subDefs().find(x=>x.key === full) || subDefs().find(x=>x.key === last);
+  return d ? d.subs : [];
+}
+/* 할 일 글 → 세부 과목. 앞부분(' — ' 앞)을 먼저 보고, 없으면 전체를 본다. 둘 이상 걸리면 추측하지 않고 비운다 */
+function subInfer(subject, task){
+  const subs = subsOf(subject); if (!subs.length) return "";
+  const text = String(task||"").toLowerCase();
+  const hits = t=>subs.filter(x=>x.words.some(w=>t.indexOf(w) > -1));
+  const head = hits(text.split(/\s+[—–]\s+/)[0]);
+  if (head.length) return head.length === 1 ? head[0].name : "";
+  const all = hits(text);
+  return all.length === 1 ? all[0].name : "";
+}
+function subPick(subject, task, sub){ return sub && subsOf(subject).some(x=>x.name === sub) ? sub : subInfer(subject, task); }
+function sessSub(x){ return subPick(subjName(x), x.task, x.sub); }
+function subjFull(subject, sub){ return sub ? subject + " › " + sub : subject; }
+/* 기록들을 3단계로 묶는다. list = [{ x: 기록, k: "min"|"prev" }] → [{ name, min, prev, gone?, kids }] (시간 많은 순).
+   아래 단계를 모르는 기록은 '과목 미지정'·'세부 미지정'으로 따로 보인다(나뉜 형제가 있을 때만) */
+function subjTree(list){
+  const top = [], none = tx("과목 없음");
+  const at = (arr, name, gone)=>{ let n = arr.find(y=>y.name === name && !!y.gone === !!gone); if (!n){ n = { name, gone:!!gone, min:0, prev:0, kids:[] }; arr.push(n); } return n; };
+  list.forEach(({ x, k })=>{
+    const m = x.minutes||0; if (!(m > 0)) return;
+    const nm = canonSubject(subjName(x)), lv = subjLevels(nm || none);
+    const sub = subPick(nm, x.task, x.sub);
+    let node = at(top, lv[0], !nm || nm === tx("삭제된 과목")); node[k] += m;
+    /* 1단계뿐인 이름은 그 자체가 과목이라 세부 과목이 바로 아래에 온다 */
+    [lv[1] || (sub ? null : ""), sub].forEach((name, i)=>{
+      if (name === null || (i && !name && !subsOf(nm).length)) return;
+      if (!i && !name && subsOf(nm).length) return;
+      node = at(node.kids, name || (i ? tx("세부 미지정") : tx("과목 미지정")), !name); node[k] += m;
+    });
+  });
+  const tidy = arr=>{
+    arr.forEach(n=>{ n.kids = n.kids.some(y=>!y.gone) ? tidy(n.kids) : []; });
+    return arr.sort((a,b)=>b.min-a.min || b.prev-a.prev);
+  };
+  return tidy(top);
+}
+/* 나무를 줄 목록으로 — lv 1~3 */
+function subjRows(tree, lv){
+  return tree.reduce((a,n)=>a.concat([Object.assign({ lv: lv||1 }, n)], subjRows(n.kids, (lv||1)+1)), []);
+}
 /* 시간 추적 '과목' 고르기 목록 — Tasks.md 제목 구조 그대로: ### 가 있는 섹션은 ### 들을,
    ### 가 없는 섹션은 섹션 이름 하나를 과목으로 본다(trTaskSubject와 같은 규칙) */
 function trHeadSubjects(){
@@ -2868,7 +2945,7 @@ function clock(ms){
 }
 
 /* 기록 하나를 세션으로 남긴다. 1분 미만은 버린다. 자정을 넘기면 시작한 날 기록으로 둔다 */
-async function trSave(subject, task, link, startMs, endMs, mode){
+async function trSave(subject, task, link, startMs, endMs, mode, sub){
   const minutes = Math.round((endMs - startMs) / 60000);
   if (minutes < 1){ toast(tx("1분 미만은 기록하지 않습니다.")); return null; }
   const st = new Date(startMs), en = new Date(endMs);
@@ -2876,6 +2953,7 @@ async function trSave(subject, task, link, startMs, endMs, mode){
   const sess = { id:uid(), subject, task, date: ymd(st), minutes,
     startTime: hm(st), endTime: hm(en), at: new Date().toISOString(), mode };
   if (link && link.id) sess.taskId = link.id;
+  if (sub) sess.sub = sub;
   S.sessions.push(sess);
   save(); renderAll();
   trLast = { sess, link };
@@ -2890,7 +2968,7 @@ function trStart(){
   const task = document.getElementById("trTask").value.trim();
   const mode = trMode(), now = Date.now();
   const link = (trPicked && trPicked.text === task) ? trPicked : null;
-  trRun = { mode, subject, task, link, start: now, phase:"focus", phaseStart: now, round: 0 };
+  trRun = { mode, subject, task, sub: trSub, link, start: now, phase:"focus", phaseStart: now, round: 0 };
   if (mode === "pomo"){
     trRun.phaseEnd = now + pomoMin("pomoWork") * 60000;
     trAudioPrime();
@@ -2909,7 +2987,7 @@ async function trStop(){
      1분 미만이라 안 남으면 그대로 둔다 — 잘못 누른 경우 다시 시작하기 쉽게.
      캘린더 기록(네트워크)을 기다리지 않도록 저장보다 먼저 비운다 */
   if (willSave || r.round) trClearTask();
-  if (r.phase === "focus") await trSave(r.subject, r.task, r.link, r.phaseStart, end, r.mode);
+  if (r.phase === "focus") await trSave(r.subject, r.task, r.link, r.phaseStart, end, r.mode, r.sub);
   renderTracker();   /* 1분 미만이면 trSave가 다시 그리지 않으므로 여기서 그린다 */
   if (r.mode === "pomo" && r.round) toast(tx("포모도로 {round}회를 마쳤습니다.",{round:r.round}));
 }
@@ -2943,7 +3021,7 @@ async function trStep(){
       const long = r.round % pomoMin("pomoEvery") === 0;
       Object.assign(r, { phase:"break", phaseStart: end, phaseEnd: end + pomoMin(long ? "pomoLong" : "pomoBreak") * 60000 });
       trStore();
-      await trSave(r.subject, r.task, r.link, end - pomoMin("pomoWork") * 60000, end, "pomo");
+      await trSave(r.subject, r.task, r.link, end - pomoMin("pomoWork") * 60000, end, "pomo", r.sub);
       trAlert(tx("집중 {round}회 끝 — {opt}휴식 {pomoMin}분",{round:r.round,opt:(long ? tx("긴")+" " : ""),pomoMin:pomoMin(long ? "pomoLong" : "pomoBreak")}));
     } else if (r.phase === "break"){
       Object.assign(r, { phase:"ready", phaseStart: r.phaseEnd, phaseEnd: null });
@@ -3002,7 +3080,7 @@ function trPaint(){
     main.textContent = tx("기록 시작"); alt.hidden = true; drop.hidden = true;
     return;
   }
-  whatEl.textContent = trTitle(r.subject, r.task);
+  whatEl.textContent = trTitle(subjFull(r.subject, subPick(r.subject, r.task, r.sub)), r.task);
   drop.hidden = r.phase !== "focus";
   if (r.mode === "watch"){
     phaseEl.textContent = tx("기록 중 · {hm} 시작",{hm:hm(new Date(r.start))});
@@ -3027,7 +3105,7 @@ function renderTrAfter(){
   const s = trLast.sess, link = trLast.link;
   const open = link && vaultTasks.some(x=>vtActive(x) && ((link.id && x.id === link.id) || (!link.id && x.raw === link.raw)));
   el.hidden = false;
-  el.innerHTML = "<span>"+tx("방금 기록:")+" <b>"+esc(trTitle(subjName(s), s.task))+"</b>"+" "+s.startTime+"–"+s.endTime+" ("+fmtHM(s.minutes)+")"+"</span>"+(open && vaultWritable() ? "<button type=\"button\" class=\"ghost sm\" data-act=\"trdone\">"+tx("Tasks.md에서 완료 표시")+"</button>" : '');
+  el.innerHTML = "<span>"+tx("방금 기록:")+" <b>"+esc(trTitle(subjFull(subjName(s), sessSub(s)), s.task))+"</b>"+" "+s.startTime+"–"+s.endTime+" ("+fmtHM(s.minutes)+")"+"</span>"+(open && vaultWritable() ? "<button type=\"button\" class=\"ghost sm\" data-act=\"trdone\">"+tx("Tasks.md에서 완료 표시")+"</button>" : '');
 }
 async function trMarkDone(btn){
   const link = trLast && trLast.link; if (!link) return;
@@ -3093,8 +3171,10 @@ function renderTracker(){
     const se = document.getElementById("trSubject"), te = document.getElementById("trTask");
     if (a !== se) se.value = trRun.subject;
     if (a !== te) te.value = trRun.task;
+    trSub = trRun.sub || "";
   }
   renderTrPick();
+  renderTrSubs();
   renderTrRecent();
   const t = today();
   const todayMin = S.sessions.filter(x=>x.date===t).reduce((a,x)=>a+x.minutes,0);
@@ -3106,12 +3186,27 @@ function renderTracker(){
   renderLedger();   /* 기록을 시작·종료하면 머리말 칸도 바로 바뀐다 */
 }
 
+/* 세부 과목 칩 — 설정에 세부 과목을 적은 과목을 골랐을 때만 보인다. 할 일 글에서 찾은 것이 켜져 있고, 누르면 바꾼다 */
+function renderTrSubs(){
+  const box = document.getElementById("trSubs"); if (!box) return;
+  const subject = canonSubject(document.getElementById("trSubject").value.trim()), subs = subsOf(subject);
+  box.hidden = !subs.length;
+  const on = subPick(subject, document.getElementById("trTask").value, trSub);
+  setHtmlIfChanged(box, subs.map(x=>'<button type="button" class="wchip'+(x.name === on ? " on" : "")+'" data-sub="'+esc(x.name)+'" aria-pressed="'+(x.name === on)+'">'+esc(x.name)+'</button>').join(""));
+}
+document.getElementById("trSubs").addEventListener("click", e=>{
+  const b = e.target.closest("[data-sub]"); if (!b) return;
+  const name = b.dataset.sub;
+  trSub = trSub === name ? "" : name;
+  trSyncRun(); renderTrSubs();
+  const again = [...document.querySelectorAll("#trSubs [data-sub]")].find(x=>x.dataset.sub === name); if (again) again.focus();
+});
 /* 진행 중인 기록의 과목·할 일을 입력칸 값으로 맞춘다(이 기기 localStorage에만 저장) */
 function trSyncRun(){
   if (!trRun) return;
   const subject = document.getElementById("trSubject").value.trim();
   const task = document.getElementById("trTask").value.trim();
-  trRun.subject = subject; trRun.task = task;
+  trRun.subject = subject; trRun.task = task; trRun.sub = trSub;
   trRun.link = (trPicked && trPicked.text === task) ? trPicked : null;
   trStore(); trPaint();
 }
@@ -3120,7 +3215,8 @@ function trChoose(x){
   trPicked = { id: x.id || null, line: x.line, raw: x.raw, text: trTaskText(x), subject: trTaskSubject(x) };
   document.getElementById("trSubject").value = trTaskSubject(x);
   document.getElementById("trTask").value = trPicked.text;
-  trSyncRun(); renderTrPick(); renderTrRecent();
+  trSub = "";
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
 }
 document.getElementById("trPick").addEventListener("change", e=>{
   const v = e.target.value;
@@ -3128,7 +3224,7 @@ document.getElementById("trPick").addEventListener("change", e=>{
   const x = trOpenTasks().find(y=>trKey(y) === v);
   if (x) trChoose(x);
 });
-document.getElementById("trSubject").addEventListener("input", ()=>{ renderTrPick(); trSyncRun(); renderTrRecent(); });
+document.getElementById("trSubject").addEventListener("input", ()=>{ trSub = ""; renderTrPick(); trSyncRun(); renderTrRecent(); renderTrSubs(); });
 document.getElementById("trSubjPick").addEventListener("change", e=>{
   const v = e.target.value; if (!v) return;
   if (v === "__type"){
@@ -3136,19 +3232,21 @@ document.getElementById("trSubjPick").addEventListener("change", e=>{
     document.getElementById("trSubject").focus();
     return;
   }
-  trSubjTyped = false;
+  trSubjTyped = false; trSub = "";
   document.getElementById("trSubject").value = v;
   /* 다른 과목의 할 일을 골라 둔 상태면 그 연결과 할 일 칸을 비운다 */
   if (trPicked && trPicked.subject !== v){
     trPicked = null; document.getElementById("trPick").value = ""; document.getElementById("trTask").value = "";
   }
-  trSyncRun(); renderTrPick();
+  trSyncRun(); renderTrPick(); renderTrSubs();
   document.getElementById("trTask").focus();
 });
 document.getElementById("trTask").addEventListener("input", e=>{
   /* 고른 항목과 글자가 달라지면 직접 입력으로 본다 — 완료 표시 연결을 끊는다 */
   if (trPicked && e.target.value.trim() !== trPicked.text){ trPicked = null; document.getElementById("trPick").value = ""; }
-  trSyncRun(); renderTrRecent();
+  /* 적은 글이 다른 세부 과목을 가리키면 전에 손으로 고른 것은 버린다 */
+  if (trSub && subInfer(canonSubject(document.getElementById("trSubject").value.trim()), e.target.value)) trSub = "";
+  trSyncRun(); renderTrRecent(); renderTrSubs();
 });
 document.getElementById("trTask").addEventListener("keydown", e=>{ if (e.key === "Enter" && !trRun) trStart(); });
 document.getElementById("trModes").addEventListener("click", e=>{
@@ -3175,9 +3273,9 @@ function trRecentList(){
     .forEach(x=>{
       const subject = canonSubject(subjName(x)), task = (x.task||"").trim();
       if (!subject && !task) return;
-      const k = subject+"\u0001"+task;
+      const sub = x.sub || "", k = subject+"\u0001"+task+"\u0001"+sub;
       if (seen[k] || out.length >= 5) return;
-      seen[k] = 1; out.push({ subject, task });
+      seen[k] = 1; out.push({ subject, task, sub });
     });
   return out;
 }
@@ -3186,8 +3284,8 @@ function renderTrRecent(){
   const list = trRecentList();
   const cs = document.getElementById("trSubject").value.trim(), ct = document.getElementById("trTask").value.trim();
   setHtmlIfChanged(box, list.map((w,i)=>{
-    const on = w.subject === cs && w.task === ct;
-    const label = [w.subject, w.task].filter(Boolean).join(" · ");
+    const on = w.subject === cs && w.task === ct && w.sub === trSub;
+    const label = [subjFull(w.subject, w.sub), w.task].filter(Boolean).join(" · ");
     return '<button type="button" class="wchip'+(on ? " on" : "")+'" data-i="'+i+'" aria-pressed="'+on+'" title="'+esc(label)+'">'+esc(label)+'</button>';
   }).join(""));
   box.hidden = !list.length;
@@ -3196,11 +3294,12 @@ document.getElementById("trRecent").addEventListener("click", e=>{
   const b = e.target.closest(".wchip"); if (!b) return;
   const w = trRecentList()[+b.dataset.i]; if (!w) return;
   const x = w.task ? trOpenTasks().find(y=>trTaskText(y) === w.task && trTaskSubject(y) === w.subject) : null;
-  if (x){ trChoose(x); return; }
+  if (x){ trChoose(x); if (w.sub){ trSub = w.sub; trSyncRun(); renderTrRecent(); renderTrSubs(); } return; }
   trPicked = null; document.getElementById("trPick").value = "";
   document.getElementById("trSubject").value = w.subject;
   document.getElementById("trTask").value = w.task;
-  trSyncRun(); renderTrPick(); renderTrRecent();
+  trSub = w.sub;
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
 });
 
 /* Tasks.md에서 고르기 — 과목 칩으로 좁힌 짧은 목록 + 검색. 긴 드롭다운 대신 쓴다 */
@@ -3225,7 +3324,7 @@ function renderTrSheet(){
   const row = x=>{
     const d = vtDate(x);
     return '<button type="button" class="pick-item" data-key="'+esc(trKey(x))+'"><span class="pi-t">'+esc(trTaskText(x))+'</span><span class="pi-m">'+
-      esc(trTaskSubject(x))+(d ? " · "+esc(shortDate(d)) : "")+'</span></button>';
+      esc(subjFull(trTaskSubject(x), subInfer(trTaskSubject(x), trTaskText(x))))+(d ? " · "+esc(shortDate(d)) : "")+'</span></button>';
   };
   let html = "";
   if (q){
@@ -3262,8 +3361,8 @@ document.getElementById("trSheetList").addEventListener("click", e=>{
   if (so){
     trPicked = null; document.getElementById("trPick").value = "";
     document.getElementById("trSubject").value = so.dataset.subjOnly;
-    document.getElementById("trTask").value = "";
-    trSyncRun(); renderTrPick(); renderTrRecent(); closeTrSheet(); return;
+    document.getElementById("trTask").value = ""; trSub = "";
+    trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); closeTrSheet(); return;
   }
   const b = e.target.closest("[data-key]"); if (!b) return;
   const x = trOpenTasks().find(y=>trKey(y) === b.dataset.key);
@@ -3293,6 +3392,7 @@ document.getElementById("sessAdd").addEventListener("click", async ()=>{
   S.sessions.push({ id:uid(), subject, task, date, minutes:parsed.minutes,
     startTime:parsed.startTime, endTime:parsed.endTime,
     at:new Date().toISOString(), manual:true });
+  if (trSub) S.sessions[S.sessions.length-1].sub = trSub;
   rangeEl.value = "";
   save(); renderAll();
   toast(tx("{fmtHM} 기록했습니다{opt}.",{fmtHM:fmtHM(parsed.minutes),opt:(subject||task ? " — " + trTitle(subject, task) : "")}));
@@ -3304,7 +3404,17 @@ document.getElementById("sessRange").addEventListener("keydown", e=>{
 /* 그날 기록된 시간 범위를 시간순으로 보여줘서, 하루를 돌아볼 수 있게 한다.
    시작·종료 시각이 있는 기록만 대상 — 옛 데이터 중 시간 없이 분량만 있던
    기록은 과목별 합계에는 잡히지만 타임테이블에는 나타나지 않는다. */
-let ttEdit = null;   /* 타임테이블에서 고치는 중인 기록 { id, subject, task, range } — 아래 '기록 고치기' 참고 */
+let ttEdit = null;   /* 타임테이블에서 고치는 중인 기록 { id, subject, sub, task, range } — 아래 '기록 고치기' 참고 */
+/* 고치기 줄의 세부 과목 칸 — 첫 항목은 '자동'(할 일 글에서 찾음). 세부 과목이 없는 과목이면 숨긴다 */
+function ttSubOpts(){
+  const subj = canonSubject(ttEdit.subject.trim()), auto = subInfer(subj, ttEdit.task);
+  return '<option value="">'+esc(auto ? tx("자동: {sub}",{sub:auto}) : tx("세부 미지정"))+'</option>'+
+    subsOf(subj).map(x=>'<option value="'+esc(x.name)+'"'+(x.name === ttEdit.sub ? " selected" : "")+'>'+esc(x.name)+'</option>').join("");
+}
+function ttSubSync(){
+  const el = document.querySelector("#ttList .tt-e-sub"); if (!el) return;
+  el.innerHTML = ttSubOpts(); el.hidden = !subsOf(canonSubject(ttEdit.subject.trim())).length;
+}
 function renderTimetable(){
   const date = document.getElementById("sessDate").value || today();
   document.getElementById("ttHead").textContent =
@@ -3317,9 +3427,9 @@ function renderTimetable(){
   list.innerHTML = rows.length ? rows.map(x=>{
     const name = subjName(x);
     if (ttEdit && ttEdit.id === x.id){
-      return "<div class=\"tt-edit\" data-id=\""+x.id+"\"><input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\"><input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
+      return "<div class=\"tt-edit\" data-id=\""+x.id+"\"><input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\"><input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><select class=\"tt-e-sub\" data-f=\"sub\" aria-label=\""+tx("세부 과목")+"\""+(subsOf(canonSubject(ttEdit.subject.trim())).length ? "" : " hidden")+">"+ttSubOpts()+"</select><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
     }
-    return "<div class=\"tt-row\" data-id=\""+x.id+"\"><span class=\"tt-time\">"+x.startTime+"–"+x.endTime+"</span><span class=\""+"tt-subj"+(name && name!==tx("삭제된 과목")?"":" gone")+"\">"+esc(name||tx("과목 없음"))+(x.task ? '<span class="tt-task">'+esc(x.task)+'</span>' : '')+"</span><span class=\"tt-dur\">"+(x.mode==="pomo" ? "<span class=\"tt-pomo\" title=\""+tx("포모도로")+"\">P</span>" : '')+fmtHM(x.minutes)+"</span><button class=\"icon-btn\" data-act=\"editsess\" title=\""+tx("수정")+"\" aria-label=\""+tx("수정")+"\">✎</button><button class=\"icon-btn\" data-act=\"delsess\" title=\""+tx("삭제")+"\" aria-label=\""+tx("삭제")+"\">×</button></div>";
+    return "<div class=\"tt-row\" data-id=\""+x.id+"\"><span class=\"tt-time\">"+x.startTime+"–"+x.endTime+"</span><span class=\""+"tt-subj"+(name && name!==tx("삭제된 과목")?"":" gone")+"\">"+esc(name ? subjFull(name, sessSub(x)) : tx("과목 없음"))+(x.task ? '<span class="tt-task">'+esc(x.task)+'</span>' : '')+"</span><span class=\"tt-dur\">"+(x.mode==="pomo" ? "<span class=\"tt-pomo\" title=\""+tx("포모도로")+"\">P</span>" : '')+fmtHM(x.minutes)+"</span><button class=\"icon-btn\" data-act=\"editsess\" title=\""+tx("수정")+"\" aria-label=\""+tx("수정")+"\">✎</button><button class=\"icon-btn\" data-act=\"delsess\" title=\""+tx("삭제")+"\" aria-label=\""+tx("삭제")+"\">×</button></div>";
   }).join("") : "<div class=\"empty\">"+tx("이 날짜에 기록된 시간이 없습니다.")+"</div>";
   /* 동기화 등으로 다시 그려져도 고치던 칸에 커서를 돌려준다 */
   if (hadFocus){ const el = list.querySelector('.tt-edit [data-f="'+hadFocus+'"]'); if (el) el.focus(); }
@@ -3329,7 +3439,7 @@ function renderTimetable(){
    입력 중인 값은 ttEdit에 두어, 다른 이유로 목록을 다시 그려도 사라지지 않게 한다 */
 function startSessEdit(id){
   const x = S.sessions.find(y=>y.id===id); if (!x) return;
-  ttEdit = { id, subject: subjName(x) === tx("삭제된 과목") ? "" : subjName(x), task: x.task || "",
+  ttEdit = { id, subject: subjName(x) === tx("삭제된 과목") ? "" : subjName(x), sub: x.sub || "", task: x.task || "",
     range: x.startTime + "-" + x.endTime };
   renderTimetable();
   const el = document.querySelector('#ttList .tt-edit [data-f="task"]');
@@ -3343,13 +3453,15 @@ function saveSessEdit(){
   const parsed = parseTimeRange(ttEdit.range);
   if (!parsed){ toast(tx("시간 형식이 올바르지 않습니다. 예: 15:55-19:00")); return; }
   const subject = canonSubject(ttEdit.subject.trim()), task = ttEdit.task.trim();
-  const changed = subject !== subjName(x) || task !== (x.task||"") ||
+  const sub = subsOf(subject).some(y=>y.name === ttEdit.sub) ? ttEdit.sub : "";
+  const changed = subject !== subjName(x) || sub !== (x.sub||"") || task !== (x.task||"") ||
     parsed.startTime !== x.startTime || parsed.endTime !== x.endTime;
   if (!changed){ cancelSessEdit(); return; }
   snapUndo(["sessions"]);
   /* 옛 기록의 subjectId는 글자 과목으로 바꾼다. 할 일 글자를 바꾸면 Tasks.md 항목 연결(taskId)은 끊는다 */
   if (task !== (x.task||"")) delete x.taskId;
   delete x.subjectId;
+  if (sub) x.sub = sub; else delete x.sub;
   Object.assign(x, { subject, task, startTime: parsed.startTime, endTime: parsed.endTime,
     minutes: parsed.minutes, editedAt: new Date().toISOString() });
   ttEdit = null;
@@ -3359,7 +3471,7 @@ function saveSessEdit(){
 }
 document.getElementById("ttList").addEventListener("input", e=>{
   const f = e.target.dataset && e.target.dataset.f;
-  if (ttEdit && f) ttEdit[f] = e.target.value;
+  if (ttEdit && f){ ttEdit[f] = e.target.value; if (f === "subject" || f === "task") ttSubSync(); }
 });
 document.getElementById("ttList").addEventListener("keydown", e=>{
   if (!ttEdit || !e.target.dataset.f) return;
@@ -3393,17 +3505,11 @@ function applySizes(root){
 }
 function barSet(elId, from, to){
   const el = document.getElementById(elId);
-  const by = {};
-  S.sessions.filter(x=>x.date>=from && x.date<=to).forEach(x=>{
-    const n = subjName(x) || tx("과목 없음");
-    by[n] = (by[n]||0) + x.minutes;
-  });
-  const rows = Object.keys(by).map(n=>({ name:n, gone: n===tx("과목 없음") || n===tx("삭제된 과목"), min:by[n] }))
-    .filter(x=>x.min>0).sort((a,b)=>b.min-a.min);
-  if(!rows.length){ el.innerHTML = "<div class=\"empty\">"+tx("아직 기록이 없습니다.")+"</div>"; return; }
-  const max = rows[0].min;
-  el.innerHTML = rows.map(x=>
-    '<div class="bar-row"><div class="name'+(x.gone?" gone":"")+'" title="'+esc(x.name)+'">'+esc(x.name)+'</div>'+
+  const tree = subjTree(S.sessions.filter(x=>x.date>=from && x.date<=to).map(x=>({ x, k:"min" })));
+  if(!tree.length){ el.innerHTML = "<div class=\"empty\">"+tx("아직 기록이 없습니다.")+"</div>"; return; }
+  const max = tree[0].min;
+  el.innerHTML = subjRows(tree).map(x=>
+    '<div class="bar-row lv'+x.lv+'"><div class="name'+(x.gone?" gone":"")+'" title="'+esc(x.name)+'">'+esc(x.name)+'</div>'+
     '<div class="track"><div class="fill'+(x.gone?" gone":"")+'" data-sw="'+Math.max(3,(x.min/max)*100)+'"></div></div>'+
     '<div class="val">'+fmtClock(x.min)+'</div></div>').join("");
   applySizes(el);
@@ -4090,7 +4196,7 @@ function dayStart(b){
   }
   document.getElementById("trSubject").value = subj;
   document.getElementById("trTask").value = b.title;
-  trPicked = null; const pk = document.getElementById("trPick"); if (pk) pk.value = "";
+  trPicked = null; trSub = ""; const pk = document.getElementById("trPick"); if (pk) pk.value = "";
   trStart();
   revealCard(card); card.scrollIntoView({behavior:"smooth", block:"center"});
   toast(tx("'{title}' 기록을 시작했습니다.",{title:b.title}));
@@ -5596,14 +5702,10 @@ function insData(off){
   const total = insStudy(ws, we);
   const trend = [-3,-2,-1,0].map(k=>{ const w = insWeek(off+k); return { ws:w.ws, min:insStudy(w.ws, w.we) }; });
   const prev = trend[2].min;
-  const bySub = {}, prevSub = {};
-  S.sessions.forEach(s=>{
-    const n = subjName(s) || tx("과목 없음");
-    if (s.date>=ws && s.date<=we) bySub[n] = (bySub[n]||0) + (s.minutes||0);
-    else if (s.date>=addDays(ws,-7) && s.date<ws) prevSub[n] = (prevSub[n]||0) + (s.minutes||0);
-  });
-  const subj = Object.keys(bySub).map(n=>({ n, min:bySub[n], d:bySub[n]-(prevSub[n]||0) })).sort((a,b)=>b.min-a.min);
-  const gone = Object.keys(prevSub).filter(n=>!bySub[n] && prevSub[n]>=30).map(n=>({ n, min:0, d:-prevSub[n] }));
+  const inSubj = S.sessions.map(x=>({ x, k: x.date>=ws && x.date<=we ? "min" : x.date>=addDays(ws,-7) && x.date<ws ? "prev" : "" })).filter(y=>y.k);
+  /* 이번 주에 안 한 과목은 지난주에 30분 이상 했을 때만 남긴다 */
+  const keep = arr=>arr.filter(n=>n.min || n.prev>=30).map(n=>Object.assign(n, { kids: keep(n.kids) }));
+  const subj = keep(subjTree(inSubj));
   const heat = insHeat(days);
   const firsts = past.map(insFirst).filter(x=>x!==null);
   const studyDays = past.filter(d=>S.sessions.some(s=>s.date===d && s.minutes>0)).length;
@@ -5628,7 +5730,7 @@ function insData(off){
   const habits = S.habits.map(h=>({ name:h.name, hits: days.map(d=>d>t ? null : hbIsOff(h,d) ? "off" : !!(h.log||{})[d]) }));
   const hbSlots = habits.reduce((a,h)=>a+h.hits.filter(v=>v===true || v===false).length,0), hbHits = habits.reduce((a,h)=>a+h.hits.filter(v=>v===true).length,0);
   const gm = past.filter(gmDone).length;
-  return { ws, we, days, past, total, prev, trend, subj: subj.concat(gone), heat, cols, peak, peakV, heatSum, afterNoon,
+  return { ws, we, days, past, total, prev, trend, subj, heat, cols, peak, peakV, heatSum, afterNoon,
     firsts, studyDays, sl, beds, night: insNight(we), tdDone, tdLate, carried, habits, hbSlots, hbHits, gm };
 }
 /* 핵심 몇 줄 — 쓸 만한 것만, 많아야 4줄 */
@@ -5695,9 +5797,10 @@ function renderInsight(){
   document.getElementById("insHeatNote").textContent = D.heatSum ? tx("12시 이후 {p}%", {p:Math.round(D.afterNoon/D.heatSum*100)}) : "";
   /* 과목별 */
   const sMax = Math.max(1, ...D.subj.map(x=>x.min));
-  document.getElementById("insSubj").innerHTML = D.subj.length ? D.subj.slice(0,6).map(x=>
-    "<li><span class=\"ins-sn\">"+esc(x.n)+"</span><span class=\"ins-tb\"><i data-sw=\""+Math.round(x.min/sMax*100)+"\"></i></span>"+
-    "<b class=\"mono\">"+fmtClock(x.min)+"</b><span class=\"mini ins-d"+(x.d>0?" up":x.d<0?" down":"")+"\">"+(x.d ? insSign(x.d) : "±0")+"</span></li>").join("")
+  document.getElementById("insSubj").innerHTML = D.subj.length ? subjRows(D.subj.slice(0,6)).map(x=>{
+    const d = x.min - x.prev;
+    return "<li class=\"lv"+x.lv+"\"><span class=\"ins-sn"+(x.gone?" gone":"")+"\">"+esc(x.name)+"</span><span class=\"ins-tb\"><i data-sw=\""+Math.round(x.min/sMax*100)+"\"></i></span>"+
+    "<b class=\"mono\">"+fmtClock(x.min)+"</b><span class=\"mini ins-d"+(d>0?" up":d<0?" down":"")+"\">"+(d ? insSign(d) : "±0")+"</span></li>"; }).join("")
     : "<li class=\"mini\">"+esc(tx("이 주 공부 기록 없음"))+"</li>";
   insSizes(document.getElementById("insSubj"));
   /* 생활 리듬 */
@@ -5721,7 +5824,10 @@ function insText(){
   lines.push("## "+tx("주간 분석")+" "+D.ws+" ~ "+D.we);
   const strip = h=>h.replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'");
   insKeys(D).forEach(k=>lines.push("- "+strip(k.html)));
-  if (D.subj.length) lines.push("- "+tx("과목별")+": "+D.subj.filter(x=>x.min).map(x=>x.n+" "+fmtClock(x.min)).join(", "));
+  /* 아래 단계는 괄호로: 시험 A 3:00 (수학 2:00 [대수 1:00, 해석 1:00], 영어 1:00) */
+  const subText = (arr, lv)=>arr.filter(x=>x.min).map(x=>{
+    const t = subText(x.kids, lv+1); return x.name+" "+fmtClock(x.min)+(t ? (lv === 1 ? " ("+t+")" : " ["+t+"]") : ""); }).join(", ");
+  if (D.subj.length) lines.push("- "+tx("과목별")+": "+subText(D.subj, 1));
   const avgSl = D.sl.length ? D.sl.reduce((a,b)=>a+b,0)/D.sl.length : null;
   lines.push("- "+tx("수면 평균 {v} · 끝낸 할 일 {td} · 습관 {hb} · 하루 닫기 {gm}",
     {v: avgSl ? fmtClock(avgSl) : "—", td: tx("{n}개", {n:D.tdDone}),
@@ -6188,6 +6294,7 @@ function openSheet(){
     ? !!(S.settings.scriptUrl||"").trim() : !!S.settings.vaultEnabled;
   document.getElementById("cfgVaultDefSec").value = S.settings.vaultDefaultSection || DEFAULTS.vaultDefaultSection;
   document.getElementById("cfgVaultSubSec").value = S.settings.vaultSubjectSection || DEFAULTS.vaultSubjectSection;
+  document.getElementById("cfgSubjSubs").value = S.settings.subjSubs || "";
   syncVaultBox();
   document.getElementById("cfgDuration").value = S.settings.duration;
   document.getElementById("cfgSleepGoal").value = S.settings.sleepGoal;
@@ -6220,6 +6327,7 @@ async function closeSheet(){
   S.settings.vaultEnabled = document.getElementById("cfgVault").checked;
   S.settings.vaultDefaultSection = document.getElementById("cfgVaultDefSec").value.trim() || DEFAULTS.vaultDefaultSection;
   S.settings.vaultSubjectSection = document.getElementById("cfgVaultSubSec").value.trim() || DEFAULTS.vaultSubjectSection;
+  S.settings.subjSubs = document.getElementById("cfgSubjSubs").value.trim();
   S.settings.duration = Math.max(5, parseInt(document.getElementById("cfgDuration").value,10)||60);
   S.settings.sleepGoal = Math.max(4, parseFloat(document.getElementById("cfgSleepGoal").value)||7);
   S.settings.weeklyCap = Math.max(5, parseFloat(document.getElementById("cfgWeeklyCap").value)||25);

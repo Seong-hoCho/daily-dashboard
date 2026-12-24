@@ -678,7 +678,19 @@ async function initialSync(opts){
     remote.savedAt = Math.max(remote.savedAt||0, (S.savedAt||0) + 1);
   }
 
-  if (remote && (remote.savedAt||0) > (S.savedAt||0)){
+  /* 기준본이 없는 기기(새 브라우저를 방금 연결) — 저장 시각을 믿지 않는다. 연결 정보를 적은 것만으로도 이 기기가 더 최신이 된다.
+     비어 있으면 원격을 그대로 받고, 연결 전에 적은 것이 있으면 원격에 더한다. 예전에는 '최신 상태'라며 받지 않았고,
+     그 뒤 한 줄만 적어도 원격 전체를 덮어쓸 수 있었다(2026-12-24 고침) */
+  const fresh = !!remote && !base && !isEmptyState(remote) && (remote.savedAt||0) <= (S.savedAt||0) && !syncSame(S, remote);
+  if (fresh && hasLocalData){
+    syncApply(syncMerge({}, Object.assign({}, S), remote, false));
+    S.savedAt = Date.now();
+    lastKnownRemoteSavedAt = remote.savedAt||0;
+    persistNow();
+    if (opts.render){ applyTheme(); renderModeLabel(); renderAll(); }
+    return pushAndTell(tx("이 기기와 다른 기기에서 바꾼 내용을 합쳤습니다."));
+  }
+  if (remote && (fresh || (remote.savedAt||0) > (S.savedAt||0))){
     syncApply(remote);
     lastKnownRemoteSavedAt = S.savedAt;
     persistNow();
@@ -2814,11 +2826,12 @@ function canonSubject(name){
 function canonSessions(){
   if (!subjHeads().length) return 0;
   let n = 0;
-  S.sessions.forEach(x=>{
-    if (typeof x.subject !== "string") return;
-    const c = canonSubject(x.subject);
-    if (c !== x.subject){ x.subject = c; n++; }
-  });
+  const fix = o=>{
+    if (typeof o.subject !== "string") return;
+    const c = canonSubject(o.subject);
+    if (c !== o.subject){ o.subject = c; n++; }
+  };
+  S.sessions.forEach(x=>{ fix(x); if (Array.isArray(x.mix)) x.mix.forEach(p=>{ if (p) fix(p); }); });
   if (n) save();
   return n;
 }
@@ -2870,15 +2883,56 @@ function subInfer(subject, task){
 function subPick(subject, task, sub){ return sub && subsOf(subject).some(x=>x.name === sub) ? sub : subInfer(subject, task); }
 function sessSub(x){ return subPick(subjName(x), x.task, x.sub); }
 function subjFull(subject, sub){ return sub ? subject + " › " + sub : subject; }
+/* ── 여러 과목을 섞은 기록 ──
+   복습·점검처럼 한 번에 여러 과목을 한 기록은 mix: [{ subject, sub?, min? }]에 과목을 모두 적는다(첫 과목 포함).
+   subject·sub는 첫 과목 그대로라 mix를 모르는 옛 버전에서도 과목 하나인 기록으로 읽힌다.
+   min이 없으면 시간을 똑같이 나누고, 있으면 그 비율로 나눈다. 나눈 분의 합은 늘 기록 시간과 같다.
+   옛 버전에서 과목을 고쳐 첫 과목이 달라졌으면 mix는 낡은 것이므로 쓰지 않는다. */
+const MIX_MAX = 5;
+function mixSplit(total, ws){
+  const sum = ws.reduce((a,w)=>a+Math.max(0,w||0), 0), use = ws.map(w=>sum ? Math.max(0,w||0)/sum : 1/ws.length);
+  const raw = use.map(w=>total*w), out = raw.map(v=>Math.floor(v+1e-9));
+  const left = Math.floor(total - out.reduce((a,v)=>a+v,0) + 1e-9);
+  raw.map((v,i)=>({ i, d:v-out[i] })).sort((a,b)=>b.d-a.d || a.i-b.i).slice(0, left).forEach(y=>{ out[y.i]++; });
+  if (out.length) out[0] += total - out.reduce((a,v)=>a+v,0);   /* 분이 정수가 아닌 옛 기록의 끝수 */
+  return out;
+}
+function sessParts(x){
+  const nm = subjName(x), mix = x.mix, one = [{ subject:nm, sub:x.sub||"", min:x.minutes||0 }];
+  if (!Array.isArray(mix) || mix.length < 2 || !mix.every(p=>p && typeof p.subject === "string" && p.subject)) return one;
+  if (canonSubject(mix[0].subject) !== canonSubject(nm)) return one;
+  const mins = mixSplit(x.minutes||0, mix.every(p=>p.min > 0) ? mix.map(p=>p.min) : mix.map(()=>1));
+  return mix.map((p,i)=>({ subject:p.subject, sub:(i ? p.sub : x.sub)||"", min:mins[i] }));
+}
+/* 고른 과목들을 기록에 적는다 — 빈 칸과 같은 과목(세부까지)은 뺀다. 하나만 남으면 보통 기록이다 */
+function mixApply(sess, list){
+  const seen = {}, l = [];
+  list.forEach(p=>{
+    const subject = canonSubject(String(p.subject||"").trim()); if (!subject) return;
+    const sub = subsOf(subject).some(y=>y.name === p.sub) ? p.sub : "", k = subject+"\u0001"+sub;
+    if (!seen[k]){ seen[k] = 1; l.push({ subject, sub, min:p.min }); }
+  });
+  const a = l[0] || { subject:"", sub:"" };
+  sess.subject = a.subject;
+  if (a.sub) sess.sub = a.sub; else delete sess.sub;
+  if (l.length < 2){ delete sess.mix; return sess; }
+  const own = l.every(p=>p.min > 0);
+  sess.mix = l.map((p,i)=>Object.assign({ subject:p.subject }, i && p.sub ? { sub:p.sub } : {}, own ? { min:p.min } : {}));
+  return sess;
+}
+/* 과목들의 이름을 ' + '로 잇는다. task를 주면 할 일 글에서 찾은 세부 과목도 붙인다 */
+function partsLabel(list, task){
+  return list.filter(p=>p.subject).map(p=>subjFull(p.subject, task === undefined ? p.sub : subPick(p.subject, task, p.sub))).join(" + ");
+}
 /* 기록들을 3단계로 묶는다. list = [{ x: 기록, k: "min"|"prev" }] → [{ name, min, prev, gone?, kids }] (시간 많은 순).
    아래 단계를 모르는 기록은 '과목 미지정'·'세부 미지정'으로 따로 보인다(나뉜 형제가 있을 때만) */
 function subjTree(list){
   const top = [], none = tx("과목 없음");
   const at = (arr, name, gone)=>{ let n = arr.find(y=>y.name === name && !!y.gone === !!gone); if (!n){ n = { name, gone:!!gone, min:0, prev:0, kids:[] }; arr.push(n); } return n; };
-  list.forEach(({ x, k })=>{
-    const m = x.minutes||0; if (!(m > 0)) return;
-    const nm = canonSubject(subjName(x)), lv = subjLevels(nm || none);
-    const sub = subPick(nm, x.task, x.sub);
+  list.forEach(({ x, k })=>sessParts(x).forEach(p=>{
+    const m = p.min; if (!(m > 0)) return;
+    const nm = canonSubject(p.subject), lv = subjLevels(nm || none);
+    const sub = subPick(nm, x.task, p.sub);
     let node = at(top, lv[0], !nm || nm === tx("삭제된 과목")); node[k] += m;
     /* 1단계뿐인 이름은 그 자체가 과목이라 세부 과목이 바로 아래에 온다 */
     [lv[1] || (sub ? null : ""), sub].forEach((name, i)=>{
@@ -2886,7 +2940,7 @@ function subjTree(list){
       if (!i && !name && subsOf(nm).length) return;
       node = at(node.kids, name || (i ? tx("세부 미지정") : tx("과목 미지정")), !name); node[k] += m;
     });
-  });
+  }));
   const tidy = arr=>{
     arr.forEach(n=>{ n.kids = n.kids.some(y=>!y.gone) ? tidy(n.kids) : []; });
     return arr.sort((a,b)=>b.min-a.min || b.prev-a.prev);
@@ -2923,7 +2977,7 @@ function trSubjects(){
   trOpenTasks().forEach(x=>add(trTaskSubject(x)));
   trHeadSubjects().forEach(g=>g.names.forEach(add));
   const from = addDays(today(), -30);
-  S.sessions.filter(x=>x.date>=from).sort((a,b)=>(b.at||"").localeCompare(a.at||"")).forEach(x=>add(subjName(x)));
+  S.sessions.filter(x=>x.date>=from).sort((a,b)=>(b.at||"").localeCompare(a.at||"")).forEach(x=>sessParts(x).forEach(p=>add(p.subject)));
   return out;
 }
 /* 과목을 차례로 고르는 목록 — 1단계는 시험(또는 시험 구분이 없는 과목)을 Tasks.md 섹션별로, 2단계는 그 시험의 과목.
@@ -2975,30 +3029,31 @@ function clock(ms){
 }
 
 /* 기록 하나를 세션으로 남긴다. 1분 미만은 버린다. 자정을 넘기면 시작한 날 기록으로 둔다 */
-async function trSave(subject, task, link, startMs, endMs, mode, sub){
+async function trSave(subject, task, link, startMs, endMs, mode, sub, mix){
   const minutes = Math.round((endMs - startMs) / 60000);
   if (minutes < 1){ toast(tx("1분 미만은 기록하지 않습니다.")); return null; }
   const st = new Date(startMs), en = new Date(endMs);
-  subject = canonSubject(subject);
   const sess = { id:uid(), subject, task, date: ymd(st), minutes,
     startTime: hm(st), endTime: hm(en), at: new Date().toISOString(), mode };
   if (link && link.id) sess.taskId = link.id;
-  if (sub) sess.sub = sub;
+  mixApply(sess, [{ subject, sub }].concat(mix || []));
   S.sessions.push(sess);
   save(); renderAll();
   trLast = { sess, link };
   renderTrAfter();
-  if (S.settings.logSessions) await logSessionToCalendar(trTitle(subject, task), minutes, sess.date, sess.startTime);
+  if (S.settings.logSessions) await logSessionToCalendar(sessTitle(sess), minutes, sess.date, sess.startTime);
   return sess;
 }
 function trTitle(subject, task){ return [subject, task].filter(Boolean).join(" · ") || tx("공부"); }
+function sessTitle(x){ return trTitle(sessParts(x).map(p=>p.subject).filter(Boolean).join(" + "), x.task); }
+function runParts(r){ return [{ subject:r.subject, sub:r.sub }].concat(r.mix || []); }
 
 function trStart(){
   const subject = document.getElementById("trSubject").value.trim();
   const task = document.getElementById("trTask").value.trim();
   const mode = trMode(), now = Date.now();
   const link = (trPicked && trPicked.text === task) ? trPicked : null;
-  trRun = { mode, subject, task, sub: trSub, link, start: now, phase:"focus", phaseStart: now, round: 0 };
+  trRun = { mode, subject, task, sub: trSub, mix: trMix, link, start: now, phase:"focus", phaseStart: now, round: 0 };
   if (mode === "pomo"){
     trRun.phaseEnd = now + pomoMin("pomoWork") * 60000;
     trAudioPrime();
@@ -3017,7 +3072,7 @@ async function trStop(){
      1분 미만이라 안 남으면 그대로 둔다 — 잘못 누른 경우 다시 시작하기 쉽게.
      캘린더 기록(네트워크)을 기다리지 않도록 저장보다 먼저 비운다 */
   if (willSave || r.round) trClearTask();
-  if (r.phase === "focus") await trSave(r.subject, r.task, r.link, r.phaseStart, end, r.mode, r.sub);
+  if (r.phase === "focus") await trSave(r.subject, r.task, r.link, r.phaseStart, end, r.mode, r.sub, r.mix);
   renderTracker();   /* 1분 미만이면 trSave가 다시 그리지 않으므로 여기서 그린다 */
   if (r.mode === "pomo" && r.round) toast(tx("포모도로 {round}회를 마쳤습니다.",{round:r.round}));
 }
@@ -3051,7 +3106,7 @@ async function trStep(){
       const long = r.round % pomoMin("pomoEvery") === 0;
       Object.assign(r, { phase:"break", phaseStart: end, phaseEnd: end + pomoMin(long ? "pomoLong" : "pomoBreak") * 60000 });
       trStore();
-      await trSave(r.subject, r.task, r.link, end - pomoMin("pomoWork") * 60000, end, "pomo", r.sub);
+      await trSave(r.subject, r.task, r.link, end - pomoMin("pomoWork") * 60000, end, "pomo", r.sub, r.mix);
       trAlert(tx("집중 {round}회 끝 — {opt}휴식 {pomoMin}분",{round:r.round,opt:(long ? tx("긴")+" " : ""),pomoMin:pomoMin(long ? "pomoLong" : "pomoBreak")}));
     } else if (r.phase === "break"){
       Object.assign(r, { phase:"ready", phaseStart: r.phaseEnd, phaseEnd: null });
@@ -3110,7 +3165,7 @@ function trPaint(){
     main.textContent = tx("기록 시작"); alt.hidden = true; drop.hidden = true;
     return;
   }
-  whatEl.textContent = trTitle(subjFull(r.subject, subPick(r.subject, r.task, r.sub)), r.task);
+  whatEl.textContent = trTitle(partsLabel(runParts(r), r.task), r.task);
   drop.hidden = r.phase !== "focus";
   if (r.mode === "watch"){
     phaseEl.textContent = tx("기록 중 · {hm} 시작",{hm:hm(new Date(r.start))});
@@ -3125,7 +3180,7 @@ function trPaint(){
     timeEl.textContent = r.phase === "break" ? clock(r.phaseEnd - now) : "00:00";
     main.textContent = tx("다음 집중 시작"); alt.hidden = false;
   }
-  document.title = timeEl.textContent + " · " + (r.phase === "focus" ? trTitle(r.subject, r.task) : tx("휴식")) + " — " + trBaseTitle;
+  document.title = timeEl.textContent + " · " + (r.phase === "focus" ? trTitle(runParts(r).map(p=>p.subject).filter(Boolean).join(" + "), r.task) : tx("휴식")) + " — " + trBaseTitle;
 }
 
 /* 방금 남긴 기록 + (Tasks.md 항목이면) 완료 표시 버튼 */
@@ -3135,7 +3190,7 @@ function renderTrAfter(){
   const s = trLast.sess, link = trLast.link;
   const open = link && vaultTasks.some(x=>vtActive(x) && ((link.id && x.id === link.id) || (!link.id && x.raw === link.raw)));
   el.hidden = false;
-  el.innerHTML = "<span>"+tx("방금 기록:")+" <b>"+esc(trTitle(subjFull(subjName(s), sessSub(s)), s.task))+"</b>"+" "+s.startTime+"–"+s.endTime+" ("+fmtHM(s.minutes)+")"+"</span>"+(open && vaultWritable() ? "<button type=\"button\" class=\"ghost sm\" data-act=\"trdone\">"+tx("Tasks.md에서 완료 표시")+"</button>" : '');
+  el.innerHTML = "<span>"+tx("방금 기록:")+" <b>"+esc(trTitle(partsLabel(sessParts(s), s.task||""), s.task))+"</b>"+" "+s.startTime+"–"+s.endTime+" ("+fmtHM(s.minutes)+")"+"</span>"+(open && vaultWritable() ? "<button type=\"button\" class=\"ghost sm\" data-act=\"trdone\">"+tx("Tasks.md에서 완료 표시")+"</button>" : '');
 }
 async function trMarkDone(btn){
   const link = trLast && trLast.link; if (!link) return;
@@ -3199,10 +3254,11 @@ function renderTracker(){
     const se = document.getElementById("trSubject"), te = document.getElementById("trTask");
     if (a !== se) se.value = trRun.subject;
     if (a !== te) te.value = trRun.task;
-    trSub = trRun.sub || "";
+    trSub = trRun.sub || ""; trMix = trRun.mix || [];
   }
   renderTrPick();
   renderTrSubs();
+  renderTrMix();
   renderTrRecent();
   const t = today();
   const todayMin = S.sessions.filter(x=>x.date===t).reduce((a,x)=>a+x.minutes,0);
@@ -3229,12 +3285,73 @@ document.getElementById("trSubs").addEventListener("click", e=>{
   trSyncRun(); renderTrSubs();
   const again = [...document.querySelectorAll("#trSubs [data-sub]")].find(x=>x.dataset.sub === name); if (again) again.focus();
 });
+/* ── 섞은 과목 줄 — 위 입력칸(#trMix)과 고치기 줄이 함께 쓴다. p = { subject, sub, typed }, min은 고치기에서만 ── */
+let trMix = [];   /* 첫 과목(#trSubject) 말고 더한 과목들 */
+function subOpts(subject, task, sub){
+  const auto = subInfer(subject, task);
+  return '<option value="">'+esc(auto ? tx("자동: {sub}",{sub:auto}) : tx("세부 미지정"))+'</option>'+
+    subsOf(subject).map(x=>'<option value="'+esc(x.name)+'"'+(x.name === sub ? " selected" : "")+'>'+esc(x.name)+'</option>').join("");
+}
+function mixMinHtml(i, min){
+  return '<label class="mix-min"><input type="text" inputmode="numeric" maxlength="4" data-f="min" data-pi="'+i+'" aria-label="'+esc(tx("{n}번째 과목 시간(분)",{n:i+1}))+'" autocomplete="off" value="'+min+'">'+esc(tx("분"))+'</label>';
+}
+function mixRowHtml(p, i, task, min){
+  const subj = canonSubject(p.subject.trim()), h = subjStepHtml(p.subject.trim(), !!p.typed), typed = p.typed || !h.any, n = i+2;
+  return '<div class="mix-row" data-mi="'+i+'" role="group" aria-label="'+esc(tx("{n}번째 과목",{n:n}))+'">'+
+    (h.any ? '<select data-f="lv1" aria-label="'+esc(tx("시험 또는 과목"))+'">'+h.one+'</select>' : "")+
+    (!typed && h.kids.length ? '<select data-f="lv2" aria-label="'+esc(tx("과목"))+'">'+h.two+'</select>' : "")+
+    (typed ? '<input type="text" data-f="subject" list="trSubjectList" placeholder="'+esc(tx("과목"))+'" aria-label="'+esc(tx("과목"))+'" autocomplete="off" value="'+esc(p.subject)+'">' : "")+
+    (subsOf(subj).length ? '<select data-f="sub" aria-label="'+esc(tx("세부 과목"))+'">'+subOpts(subj, task, p.sub)+'</select>' : "")+
+    '<span class="mix-end">'+(min === undefined ? "" : mixMinHtml(i+1, min))+
+    '<button type="button" class="icon-btn" data-act="mixdel" title="'+esc(tx("이 과목 빼기"))+'" aria-label="'+esc(tx("이 과목 빼기"))+'">×</button></span></div>';
+}
+/* 섞은 과목 줄의 입력 → p에 반영. 줄을 다시 그려야 하면 초점을 줄 칸 이름을 돌려준다 */
+function mixInput(p, el){
+  const f = el.dataset.f, row = el.closest(".mix-row");
+  if (f === "sub"){ p.sub = el.value; return ""; }
+  p.sub = "";
+  if (f === "subject"){ p.subject = el.value; return ""; }
+  const one = row.querySelector('[data-f="lv1"]').value;
+  p.typed = one === "__type";
+  if (!p.typed) p.subject = f === "lv1" ? one : subjJoin(one, el.value);
+  return p.typed ? "subject" : "lv2";
+}
+function mixFocus(box, i, f){
+  const row = box.querySelector('.mix-row[data-mi="'+i+'"]'); if (!row) return;
+  const el = row.querySelector('[data-f="'+f+'"]') || row.querySelector("[data-f]"); if (el) el.focus();
+}
+function renderTrMix(){
+  const box = document.getElementById("trMix"), add = document.getElementById("trMixAdd"); if (!box) return;
+  const a = document.activeElement;
+  if (!(a && a.dataset.f === "subject" && box.contains(a)))   /* 글자를 적는 중이면 다시 그리지 않는다 */
+    setHtmlIfChanged(box, trMix.map((p,i)=>mixRowHtml(p, i, document.getElementById("trTask").value)).join("")+
+      (trMix.length ? '<div class="mini">'+esc(tx("시간은 똑같이 나눕니다. 비중은 기록 뒤 ✎에서 고칩니다."))+'</div>' : ""));
+  box.hidden = !trMix.length;
+  add.hidden = !document.getElementById("trSubject").value.trim() || trMix.length >= MIX_MAX-1;
+}
+document.getElementById("trMixAdd").addEventListener("click", ()=>{
+  trMix = trMix.concat({ subject:"", sub:"" });
+  trSyncRun(); renderTrMix(); mixFocus(document.getElementById("trMix"), trMix.length-1, "lv1");
+});
+document.getElementById("trMix").addEventListener("input", e=>{
+  const row = e.target.closest(".mix-row"); if (!row) return;
+  const i = +row.dataset.mi, to = mixInput(trMix[i], e.target);
+  trSyncRun(); renderTrRecent();
+  if (to){ renderTrMix(); mixFocus(document.getElementById("trMix"), i, to); }
+});
+document.getElementById("trMix").addEventListener("change", e=>{ if (e.target.dataset.f === "subject") setTimeout(renderTrMix, 0); });
+document.getElementById("trMix").addEventListener("click", e=>{
+  const b = e.target.closest('[data-act="mixdel"]'); if (!b) return;
+  const i = +b.closest(".mix-row").dataset.mi;
+  trMix = trMix.filter((p,j)=>j !== i);
+  trSyncRun(); renderTrMix(); renderTrRecent(); document.getElementById("trMixAdd").focus();
+});
 /* 진행 중인 기록의 과목·할 일을 입력칸 값으로 맞춘다(이 기기 localStorage에만 저장) */
 function trSyncRun(){
   if (!trRun) return;
   const subject = document.getElementById("trSubject").value.trim();
   const task = document.getElementById("trTask").value.trim();
-  trRun.subject = subject; trRun.task = task; trRun.sub = trSub;
+  trRun.subject = subject; trRun.task = task; trRun.sub = trSub; trRun.mix = trMix;
   trRun.link = (trPicked && trPicked.text === task) ? trPicked : null;
   trStore(); trPaint();
 }
@@ -3244,8 +3361,8 @@ function trChoose(x){
   trSubjTyped = false;
   document.getElementById("trSubject").value = trTaskSubject(x);
   document.getElementById("trTask").value = trPicked.text;
-  trSub = "";
-  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
+  trSub = ""; trMix = [];
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix();
 }
 document.getElementById("trPick").addEventListener("change", e=>{
   const v = e.target.value;
@@ -3253,7 +3370,7 @@ document.getElementById("trPick").addEventListener("change", e=>{
   const x = trOpenTasks().find(y=>trKey(y) === v);
   if (x) trChoose(x);
 });
-document.getElementById("trSubject").addEventListener("input", ()=>{ trSub = ""; renderTrPick(); trSyncRun(); renderTrRecent(); renderTrSubs(); });
+document.getElementById("trSubject").addEventListener("input", ()=>{ trSub = ""; renderTrPick(); trSyncRun(); renderTrRecent(); renderTrSubs(); renderTrMix(); });
 /* 고르기 칸에서 과목을 바꾼다 — 다른 과목의 할 일을 골라 둔 상태면 그 연결과 할 일 칸을 비운다 */
 function trSetSubject(v){
   trSubjTyped = false; trSub = "";
@@ -3261,7 +3378,7 @@ function trSetSubject(v){
   if (trPicked && trPicked.subject !== v){
     trPicked = null; document.getElementById("trPick").value = ""; document.getElementById("trTask").value = "";
   }
-  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix();
 }
 document.getElementById("trLv1").addEventListener("change", e=>{
   const v = e.target.value;
@@ -3301,6 +3418,7 @@ document.getElementById("trAfter").addEventListener("click", e=>{
 });
 
 /* 최근 공부 칩 — 최근 30일 기록에서 (과목, 할 일) 조합을 최신순으로 5개. 한 번 눌러 채운다 */
+function mixKey(l){ return JSON.stringify(l.filter(p=>p.subject).map(p=>[p.subject, p.sub||""])); }
 function trRecentList(){
   const from = addDays(today(), -30), seen = {}, out = [];
   S.sessions.filter(x=>x.date >= from)
@@ -3308,9 +3426,10 @@ function trRecentList(){
     .forEach(x=>{
       const subject = canonSubject(subjName(x)), task = (x.task||"").trim();
       if (!subject && !task) return;
-      const sub = x.sub || "", k = subject+"\u0001"+task+"\u0001"+sub;
+      const sub = x.sub || "", mix = sessParts(x).slice(1).map(p=>({ subject:canonSubject(p.subject), sub:p.sub }));
+      const k = subject+"\u0001"+task+"\u0001"+sub+"\u0001"+mixKey(mix);
       if (seen[k] || out.length >= 5) return;
-      seen[k] = 1; out.push({ subject, task, sub });
+      seen[k] = 1; out.push({ subject, task, sub, mix });
     });
   return out;
 }
@@ -3319,8 +3438,8 @@ function renderTrRecent(){
   const list = trRecentList();
   const cs = document.getElementById("trSubject").value.trim(), ct = document.getElementById("trTask").value.trim();
   setHtmlIfChanged(box, list.map((w,i)=>{
-    const on = w.subject === cs && w.task === ct && w.sub === trSub;
-    const label = [subjFull(w.subject, w.sub), w.task].filter(Boolean).join(" · ");
+    const on = w.subject === cs && w.task === ct && w.sub === trSub && mixKey(w.mix) === mixKey(trMix);
+    const label = [partsLabel([w].concat(w.mix)), w.task].filter(Boolean).join(" · ");
     return '<button type="button" class="wchip'+(on ? " on" : "")+'" data-i="'+i+'" aria-pressed="'+on+'" title="'+esc(label)+'">'+esc(label)+'</button>';
   }).join(""));
   box.hidden = !list.length;
@@ -3329,13 +3448,13 @@ document.getElementById("trRecent").addEventListener("click", e=>{
   const b = e.target.closest(".wchip"); if (!b) return;
   const w = trRecentList()[+b.dataset.i]; if (!w) return;
   const x = w.task ? trOpenTasks().find(y=>trTaskText(y) === w.task && trTaskSubject(y) === w.subject) : null;
-  if (x){ trChoose(x); if (w.sub){ trSub = w.sub; trSyncRun(); renderTrRecent(); renderTrSubs(); } return; }
+  if (x){ trChoose(x); if (w.sub || w.mix.length){ trSub = w.sub; trMix = w.mix; trSyncRun(); renderTrRecent(); renderTrSubs(); renderTrMix(); } return; }
   trPicked = null; document.getElementById("trPick").value = "";
   trSubjTyped = false;
   document.getElementById("trSubject").value = w.subject;
   document.getElementById("trTask").value = w.task;
-  trSub = w.sub;
-  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
+  trSub = w.sub; trMix = w.mix;
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix();
 });
 
 /* Tasks.md에서 고르기 — 과목 칩으로 좁힌 짧은 목록 + 검색. 긴 드롭다운 대신 쓴다 */
@@ -3398,8 +3517,8 @@ document.getElementById("trSheetList").addEventListener("click", e=>{
     trPicked = null; document.getElementById("trPick").value = "";
     trSubjTyped = false;
     document.getElementById("trSubject").value = so.dataset.subjOnly;
-    document.getElementById("trTask").value = ""; trSub = "";
-    trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); closeTrSheet(); return;
+    document.getElementById("trTask").value = ""; trSub = ""; trMix = [];
+    trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix(); closeTrSheet(); return;
   }
   const b = e.target.closest("[data-key]"); if (!b) return;
   const x = trOpenTasks().find(y=>trKey(y) === b.dataset.key);
@@ -3426,14 +3545,14 @@ document.getElementById("sessAdd").addEventListener("click", async ()=>{
   const date = document.getElementById("sessDate").value || today();
   const subject = canonSubject(document.getElementById("trSubject").value.trim());
   const task = document.getElementById("trTask").value.trim();
-  S.sessions.push({ id:uid(), subject, task, date, minutes:parsed.minutes,
+  const sess = mixApply({ id:uid(), subject, task, date, minutes:parsed.minutes,
     startTime:parsed.startTime, endTime:parsed.endTime,
-    at:new Date().toISOString(), manual:true });
-  if (trSub) S.sessions[S.sessions.length-1].sub = trSub;
+    at:new Date().toISOString(), manual:true }, [{ subject, sub:trSub }].concat(trMix));
+  S.sessions.push(sess);
   rangeEl.value = "";
   save(); renderAll();
-  toast(tx("{fmtHM} 기록했습니다{opt}.",{fmtHM:fmtHM(parsed.minutes),opt:(subject||task ? " — " + trTitle(subject, task) : "")}));
-  if (S.settings.logSessions) await logSessionToCalendar(trTitle(subject, task), parsed.minutes, date, parsed.startTime);
+  toast(tx("{fmtHM} 기록했습니다{opt}.",{fmtHM:fmtHM(parsed.minutes),opt:(subject||task ? " — " + sessTitle(sess) : "")}));
+  if (S.settings.logSessions) await logSessionToCalendar(sessTitle(sess), parsed.minutes, date, parsed.startTime);
 });
 document.getElementById("sessRange").addEventListener("keydown", e=>{
   if(e.key==="Enter") document.getElementById("sessAdd").click();
@@ -3443,13 +3562,32 @@ document.getElementById("sessRange").addEventListener("keydown", e=>{
    기록은 과목별 합계에는 잡히지만 타임테이블에는 나타나지 않는다. */
 let ttEdit = null;   /* 타임테이블에서 고치는 중인 기록 { id, subject, sub, task, range } — 아래 '기록 고치기' 참고 */
 /* 고치기 줄의 세부 과목 칸 — 첫 항목은 '자동'(할 일 글에서 찾음). 세부 과목이 없는 과목이면 숨긴다 */
-function ttSubOpts(){
-  const subj = canonSubject(ttEdit.subject.trim()), auto = subInfer(subj, ttEdit.task);
-  return '<option value="">'+esc(auto ? tx("자동: {sub}",{sub:auto}) : tx("세부 미지정"))+'</option>'+
-    subsOf(subj).map(x=>'<option value="'+esc(x.name)+'"'+(x.name === ttEdit.sub ? " selected" : "")+'>'+esc(x.name)+'</option>').join("");
-}
+function ttSubOpts(){ return subOpts(canonSubject(ttEdit.subject.trim()), ttEdit.task, ttEdit.sub); }
 function ttSubHtml(){
   return '<select class="tt-e-sub" data-f="sub" aria-label="'+esc(tx("세부 과목"))+'"'+(subsOf(canonSubject(ttEdit.subject.trim())).length ? "" : " hidden")+'>'+ttSubOpts()+'</select>';
+}
+/* 섞은 과목의 나눈 시간 — ttEdit.mins가 없으면 똑같이 나눈다. 순서는 첫 과목, 더한 과목들 */
+function ttTotal(){ const p = parseTimeRange(ttEdit.range); return p ? p.minutes : ttEdit.total; }
+function ttMins(){ return ttEdit.mins || mixSplit(ttTotal(), [1].concat(ttEdit.mix.map(()=>1))); }
+/* 한 과목의 시간을 적으면 아직 손대지 않은 과목이 나머지를 나눠 갖는다. 모두 손댔으면 가장 먼저 적은 것을 맞춘다 */
+function ttMinSet(i, v){
+  const cur = ttMins().slice(); cur[i] = Math.max(0, Math.round(Number(v)) || 0);
+  ttEdit.held = ttEdit.held.filter(j=>j !== i).concat(i);
+  if (ttEdit.held.length >= cur.length) ttEdit.held.shift();
+  const free = cur.map((_,j)=>j).filter(j=>ttEdit.held.indexOf(j) < 0);
+  const rest = Math.max(0, ttTotal() - ttEdit.held.reduce((a,j)=>a+cur[j], 0));
+  mixSplit(rest, free.map(j=>cur[j])).forEach((m,k)=>{ cur[free[k]] = m; });
+  ttEdit.mins = cur; ttMinShow(i);
+}
+function ttMinShow(skip){
+  const m = ttMins();
+  document.querySelectorAll('#ttList .tt-edit [data-f="min"]').forEach(el=>{ if (+el.dataset.pi !== skip) el.value = m[+el.dataset.pi]; });
+}
+function ttMixHtml(){
+  const m = ttMins(), n = ttEdit.mix.length;
+  return (n ? mixMinHtml(0, m[0]) : "")+ttEdit.mix.map((p,i)=>mixRowHtml(p, i, ttEdit.task, m[i+1])).join("")+
+    '<span class="tt-e-add">'+(n < MIX_MAX-1 ? '<button type="button" class="ghost sm" data-act="mixadd">'+esc(tx("+ 과목 추가"))+'</button>' : "")+
+    (n ? '<span class="mini">'+esc(tx("한 과목의 시간을 고치면 나머지가 맞춰집니다."))+'</span>' : "")+'</span>';
 }
 function ttTyped(){ return !!ttEdit.typed || !subjSteps(ttEdit.subject).groups.length; }
 /* 고치기 줄의 시험 · 과목 칸 — 위 입력칸과 같은 방식 */
@@ -3470,16 +3608,20 @@ function renderTimetable(){
     .sort((a,b)=>a.startTime.localeCompare(b.startTime));
   if (ttEdit && !rows.some(x=>x.id===ttEdit.id)) ttEdit = null;
   const list = document.getElementById("ttList");
-  const hadFocus = ttEdit && list.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  const hadFocus = ttEdit && list.contains(document.activeElement) ? document.activeElement : null;
+  const hadRow = hadFocus && hadFocus.closest(".mix-row");
+  const hadSel = hadFocus && hadFocus.dataset.f ? (hadRow ? '.mix-row[data-mi="'+hadRow.dataset.mi+'"] ' : ".tt-edit > ")+(hadFocus.dataset.f === "min" && !hadRow ? ".mix-min " : "")+'[data-f="'+hadFocus.dataset.f+'"]' : "";
   list.innerHTML = rows.length ? rows.map(x=>{
-    const name = subjName(x);
+    const name = subjName(x), parts = sessParts(x), many = parts.length > 1;
     if (ttEdit && ttEdit.id === x.id){
-      return "<div class=\"tt-edit\" data-id=\""+x.id+"\">"+ttStepHtml()+"<input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\"" + (ttTyped() ? "" : " hidden")+" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\">"+ttSubHtml()+"<input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
+      return "<div class=\"tt-edit\" data-id=\""+x.id+"\">"+ttStepHtml()+"<input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\"" + (ttTyped() ? "" : " hidden")+" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\">"+ttSubHtml()+ttMixHtml()+"<input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
     }
-    return "<div class=\"tt-row\" data-id=\""+x.id+"\"><span class=\"tt-time\">"+x.startTime+"–"+x.endTime+"</span><span class=\""+"tt-subj"+(name && name!==tx("삭제된 과목")?"":" gone")+"\">"+esc(name ? subjFull(name, sessSub(x)) : tx("과목 없음"))+(x.task ? '<span class="tt-task">'+esc(x.task)+'</span>' : '')+"</span><span class=\"tt-dur\">"+(x.mode==="pomo" ? "<span class=\"tt-pomo\" title=\""+tx("포모도로")+"\">P</span>" : '')+fmtHM(x.minutes)+"</span><button class=\"icon-btn\" data-act=\"editsess\" title=\""+tx("수정")+"\" aria-label=\""+tx("수정")+"\">✎</button><button class=\"icon-btn\" data-act=\"delsess\" title=\""+tx("삭제")+"\" aria-label=\""+tx("삭제")+"\">×</button></div>";
+    return "<div class=\"tt-row\" data-id=\""+x.id+"\"><span class=\"tt-time\">"+x.startTime+"–"+x.endTime+"</span><span class=\""+"tt-subj"+(many ? " many" : "")+(name && name!==tx("삭제된 과목")?"":" gone")+"\">"+(many ? parts.map(p=>'<span class="tt-part">'+esc(subjFull(p.subject, subPick(p.subject, x.task, p.sub)))+' <b>'+esc(fmtHM(p.min))+'</b></span>').join("")+
+        '<span class="tt-many">'+esc(tx("여러 과목")+" · "+(x.mix.every(p=>p.min > 0) ? tx("시간 직접 나눔") : tx("시간 똑같이 나눔")))+'</span>'
+      : esc(name ? subjFull(name, sessSub(x)) : tx("과목 없음")))+(x.task ? '<span class="tt-task">'+esc(x.task)+'</span>' : '')+"</span><span class=\"tt-dur\">"+(x.mode==="pomo" ? "<span class=\"tt-pomo\" title=\""+tx("포모도로")+"\">P</span>" : '')+fmtHM(x.minutes)+"</span><button class=\"icon-btn\" data-act=\"editsess\" title=\""+tx("수정")+"\" aria-label=\""+tx("수정")+"\">✎</button><button class=\"icon-btn\" data-act=\"delsess\" title=\""+tx("삭제")+"\" aria-label=\""+tx("삭제")+"\">×</button></div>";
   }).join("") : "<div class=\"empty\">"+tx("이 날짜에 기록된 시간이 없습니다.")+"</div>";
   /* 동기화 등으로 다시 그려져도 고치던 칸에 커서를 돌려준다 */
-  if (hadFocus){ const el = list.querySelector('.tt-edit [data-f="'+hadFocus+'"]'); if (el) el.focus(); }
+  if (hadSel){ const el = list.querySelector(hadSel); if (el) el.focus(); }
 }
 
 /* ── 타임테이블 기록 고치기 — 과목·할 일·시간 범위를 그 줄에서 바로 고친다.
@@ -3487,7 +3629,10 @@ function renderTimetable(){
 function startSessEdit(id){
   const x = S.sessions.find(y=>y.id===id); if (!x) return;
   ttEdit = { id, subject: subjName(x) === tx("삭제된 과목") ? "" : subjName(x), sub: x.sub || "", task: x.task || "",
-    range: x.startTime + "-" + x.endTime };
+    range: x.startTime + "-" + x.endTime, total: x.minutes, held: [] };
+  const parts = sessParts(x);
+  ttEdit.mix = parts.slice(1).map(p=>({ subject:p.subject, sub:p.sub }));
+  ttEdit.mins = parts.length > 1 && x.mix.every(p=>p.min > 0) ? parts.map(p=>p.min) : null;
   renderTimetable();
   const el = document.querySelector('#ttList .tt-edit [data-f="task"]');
   if (el){ el.focus(); try{ el.setSelectionRange(el.value.length, el.value.length); }catch(e){} }
@@ -3499,9 +3644,16 @@ function saveSessEdit(){
   if (!x){ cancelSessEdit(); return; }
   const parsed = parseTimeRange(ttEdit.range);
   if (!parsed){ toast(tx("시간 형식이 올바르지 않습니다. 예: 15:55-19:00")); return; }
-  const subject = canonSubject(ttEdit.subject.trim()), task = ttEdit.task.trim();
-  const sub = subsOf(subject).some(y=>y.name === ttEdit.sub) ? ttEdit.sub : "";
-  const changed = subject !== subjName(x) || sub !== (x.sub||"") || task !== (x.task||"") ||
+  const task = ttEdit.task.trim(), all = [{ subject:ttEdit.subject, sub:ttEdit.sub }].concat(ttEdit.mix);
+  const mins = ttEdit.mix.length ? ttEdit.mins : null, even = mixSplit(parsed.minutes, all.map(()=>1));
+  /* 과목을 안 고른 줄은 빠지므로 시간도 보지 않는다 */
+  const used = all.map((p,i)=>i).filter(i=>all[i].subject.trim());
+  if (mins && used.length > 1 && (used.some(i=>!(mins[i] > 0)) || mins.reduce((a,m)=>a+m,0) !== parsed.minutes)){
+    toast(tx("과목마다 1분 이상, 모두 더해 {fmtHM}이 되게 적어 주세요.",{fmtHM:fmtHM(parsed.minutes)})); return;
+  }
+  if (mins && String(mins) !== String(even)) all.forEach((p,i)=>{ all[i] = Object.assign({}, p, { min:mins[i] }); });
+  const next = mixApply({}, all), subject = next.subject, sub = next.sub || "";
+  const changed = subject !== subjName(x) || sub !== (x.sub||"") || JSON.stringify(next.mix) !== JSON.stringify(x.mix) || task !== (x.task||"") ||
     parsed.startTime !== x.startTime || parsed.endTime !== x.endTime;
   if (!changed){ cancelSessEdit(); return; }
   snapUndo(["sessions"]);
@@ -3509,6 +3661,7 @@ function saveSessEdit(){
   if (task !== (x.task||"")) delete x.taskId;
   delete x.subjectId;
   if (sub) x.sub = sub; else delete x.sub;
+  if (next.mix) x.mix = next.mix; else delete x.mix;
   Object.assign(x, { subject, task, startTime: parsed.startTime, endTime: parsed.endTime,
     minutes: parsed.minutes, editedAt: new Date().toISOString() });
   ttEdit = null;
@@ -3518,6 +3671,13 @@ function saveSessEdit(){
 }
 document.getElementById("ttList").addEventListener("input", e=>{
   const f = e.target.dataset && e.target.dataset.f;
+  if (ttEdit && f === "min"){ ttMinSet(+e.target.dataset.pi, e.target.value); return; }
+  const mr = ttEdit && f && e.target.closest(".mix-row");
+  if (mr){
+    const to = mixInput(ttEdit.mix[+mr.dataset.mi], e.target);
+    if (to){ renderTimetable(); mixFocus(document.getElementById("ttList"), mr.dataset.mi, to); }
+    return;
+  }
   if (ttEdit && (f === "lv1" || f === "lv2")){
     const one = document.querySelector("#ttList .tt-e-lv1").value;
     ttEdit.typed = one === "__type";
@@ -3527,7 +3687,11 @@ document.getElementById("ttList").addEventListener("input", e=>{
     if (to) to.focus();
     return;
   }
-  if (ttEdit && f){ ttEdit[f] = e.target.value; if (f === "subject" || f === "task") ttSubSync(); }
+  if (ttEdit && f){ ttEdit[f] = e.target.value; if (f === "subject" || f === "task") ttSubSync();
+    if (f === "range" && ttEdit.mix.length && parseTimeRange(ttEdit.range)){
+      if (ttEdit.mins){ ttEdit.mins = mixSplit(ttTotal(), ttEdit.mins); ttEdit.held = []; }
+      ttMinShow();
+    } }
 });
 document.getElementById("ttList").addEventListener("keydown", e=>{
   if (!ttEdit || !e.target.dataset.f) return;
@@ -3538,6 +3702,15 @@ document.getElementById("sessDate").addEventListener("change", ()=>{ ttEdit = nu
 document.getElementById("ttList").addEventListener("click", e=>{
   const act = e.target.closest("button[data-act]"); if (!act) return;
   if (act.dataset.act === "editsess"){ startSessEdit(act.closest(".tt-row").dataset.id); return; }
+  if (act.dataset.act === "mixadd" || act.dataset.act === "mixdel"){
+    const list = document.getElementById("ttList");
+    if (act.dataset.act === "mixadd") ttEdit.mix.push({ subject:"", sub:"" });
+    else ttEdit.mix.splice(+act.closest(".mix-row").dataset.mi, 1);
+    ttEdit.mins = null; ttEdit.held = [];   /* 과목 수가 바뀌면 다시 똑같이 나눈다 */
+    renderTimetable();
+    if (act.dataset.act === "mixadd") mixFocus(list, ttEdit.mix.length-1, "lv1"); else list.querySelector('[data-act="mixadd"]').focus();
+    return;
+  }
   if (act.dataset.act === "savesess"){ saveSessEdit(); return; }
   if (act.dataset.act === "cancelsess"){ cancelSessEdit(); return; }
   const btn = act.dataset.act === "delsess" ? act : null; if(!btn) return;
@@ -3821,8 +3994,9 @@ function dayAlloc(d){
   blocks.forEach(b=>{ out[b.key] = { got: 0, target: dayTarget(b, pl[b.key]) }; });
   S.sessions.filter(x=>x.date === d && x.minutes > 0)
     .sort((a,b)=>(a.startTime||"").localeCompare(b.startTime||""))
-    .forEach(x=>{
-      const name = subjName(x);
+    .forEach(x=>sessParts(x).forEach(p=>{
+      if (!(p.min > 0)) return;
+      const name = p.subject;
       const m = x.startTime ? (+x.startTime.split(":")[0])*60 + (+x.startTime.split(":")[1]) : null;
       const inWin = b=> m !== null && m >= b.start - 10 && m < b.end;
       let cands = name ? blocks.filter(b=>dayMatchNames(b).some(n=>subjMatch(n, name))) : [];
@@ -3830,10 +4004,10 @@ function dayAlloc(d){
       if (!cands.length) return;
       /* 시각이 겹치는 블록부터, 나머지는 시작 순서로 채운다. 넘친 분은 첫 블록에 */
       cands = cands.filter(inWin).concat(cands.filter(b=>!inWin(b)));
-      let rem = x.minutes;
+      let rem = p.min;
       cands.forEach(b=>{ const a = out[b.key], take = Math.min(rem, Math.max(0, a.target - a.got)); a.got += take; rem -= take; });
       if (rem > 0) out[cands[0].key].got += rem;
-    });
+    }));
   return out;
 }
 /* 블록 상태: done(했음·직접) · auto(기록으로 채움) · late(오늘, 끝 시각이 지났는데 못 채움) · open */
@@ -4253,7 +4427,7 @@ function dayStart(b){
   trSubjTyped = false;
   document.getElementById("trSubject").value = subj;
   document.getElementById("trTask").value = b.title;
-  trPicked = null; trSub = ""; const pk = document.getElementById("trPick"); if (pk) pk.value = "";
+  trPicked = null; trSub = ""; trMix = []; const pk = document.getElementById("trPick"); if (pk) pk.value = "";
   trStart();
   revealCard(card); card.scrollIntoView({behavior:"smooth", block:"center"});
   toast(tx("'{title}' 기록을 시작했습니다.",{title:b.title}));

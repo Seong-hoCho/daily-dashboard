@@ -2000,6 +2000,16 @@ Object.assign(I18N_DICT.en, {
 /* 시험 → 과목 → 세부 과목 */
 Object.assign(I18N_DICT.en, {
   "세부 과목": "Sub-subject",
+  "+ 과목 추가": "+ Add subject",
+  "이 과목 빼기": "Remove this subject",
+  "{n}번째 과목": "Subject {n}",
+  "{n}번째 과목 시간(분)": "Minutes for subject {n}",
+  "시간은 똑같이 나눕니다. 비중은 기록 뒤 ✎에서 고칩니다.": "Time is split evenly between subjects. After logging, use ✎ to change the split.",
+  "한 과목의 시간을 고치면 나머지가 맞춰집니다.": "Change one and the rest adjust.",
+  "여러 과목": "Several subjects",
+  "시간 똑같이 나눔": "split evenly",
+  "시간 직접 나눔": "split by hand",
+  "과목마다 1분 이상, 모두 더해 {fmtHM}이 되게 적어 주세요.": "Give each subject at least 1 minute, adding up to {fmtHM}.",
   "과목 미지정": "Subject not set",
   "시험 · 과목 고르기": "Pick an exam or subject",
   "시험 또는 과목": "Exam or subject",

@@ -858,6 +858,8 @@ Object.assign(I18N_DICT.en, {
     "Turn off sleep auto-check for '{name}'? Days already checked stay as they are.",
   "수면 자동 체크를 껐습니다.":
     "Turned off sleep auto-check.",
+  "고친 취침 시각에 맞춰 '{name}' 자동 체크를 풀었습니다.":
+    "Removed the auto-check on '{name}' to match the corrected bedtime.",
   "수면 기록으로 '{name}'을 체크했습니다.":
     "Checked '{name}' from the sleep log.",
   "최근 30일 수면 기록으로 {n}일을 체크했습니다.":
@@ -1334,8 +1336,8 @@ Object.assign(I18N_DICT.en, {
     "Target bedtime",
   "습관마다 오른쪽 <b>⋯</b>에서 세트 입력 붙이기·수면 자동 체크·이름 바꾸기·삭제를 합니다. 세트 입력과 수면 자동 체크는 각각 습관 하나에만 붙습니다.":
     "Use <b>⋯</b> on the right of each habit to attach set logging, attach sleep auto-check, rename or delete it. Set logging and sleep auto-check can each be attached to only one habit.",
-  "체크 칸을 누르거나 '한 것'을 적으면 그날 습관이 체크됩니다. '한 것'은 비워 둬도 됩니다. 세트를 적으면 연결한 습관이 체크되고, 수면 연동 습관은 그날 밤 취침이 목표 시각 이전이면 수면을 저장할 때 체크됩니다. 지우거나 늦게 자도 체크는 풀지 않습니다(손으로 고칩니다).":
-    "Tap the check box or write what you did, and the habit is checked for that day. “What you did” can stay empty. When you log sets, the linked habit gets checked, and a sleep-linked habit is checked when you save sleep if that night's bedtime was before the target time. Setting a target bedtime under “Habit settings” turns on the sleep auto-check.",
+  "체크 칸을 누르거나 '한 것'을 적으면 그날 습관이 체크됩니다. '한 것'은 비워 둬도 됩니다. 세트를 적으면 연결한 습관이 체크되고, 수면 연동 습관은 그날 밤 취침이 목표 시각 이전이면 취침 시각을 다 적었을 때 체크됩니다. 나중에 취침을 더 늦게 고치거나 지우면 자동으로 켜진 체크만 풀리고, 손으로 누른 체크는 그대로 둡니다.":
+    "Tap the check box or write what you did, and the habit is checked for that day. “What you did” can stay empty. When you log sets, the linked habit gets checked, and a sleep-linked habit is checked once you finish entering a bedtime before the target time. If you later change that bedtime to a later one or clear it, only the automatic check is removed; checks you made by hand stay. Setting a target bedtime under “Habit settings” turns on the sleep auto-check.",
   "지금 취침":
     "Bedtime now",
   "지금 기상":

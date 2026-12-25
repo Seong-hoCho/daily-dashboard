@@ -1157,9 +1157,38 @@ document.getElementById("sleepList").addEventListener("change", e=>{
   updateSleepRow(row);
   const next = document.querySelector('.sleep-row[data-d="'+addDays(d,1)+'"]');
   if (next) updateSleepRow(next);
-  if (k === "bed" && hbSleepSync([addDays(d,-1), d])){ save(); renderHabits(); renderWorkout(); }
+  if (k === "bed"){
+    /* 시를 고른 직후는 아직 입력 도중이다(분 00은 자동으로 채운 값). 습관 자동 체크는 분을 고르거나
+       이 칸을 떠날 때 최종 시각으로 판단한다 — 1시를 고르는 순간 1:00으로 체크되지 않게(2026-12-25) */
+    if (sel.dataset.p === "h" && h){ if (sleepPendingBed && sleepPendingBed !== d) commitBedHabit(); sleepPendingBed = d; }
+    else { sleepPendingBed = d; commitBedHabit(); }
+  }
   renderSleepSummary(); renderWeek(); renderClosing(); renderCalendar();
 });
+/* 취침 시각 입력이 끝나길 기다리는 날짜 */
+let sleepPendingBed = null;
+function commitBedHabit(){
+  const d = sleepPendingBed; if (!d) return;
+  sleepPendingBed = null;
+  const r = hbSleepSync([addDays(d,-1), d]);
+  if (r.on || r.off){ save(); renderHabits(); renderWorkout(); hbAfterChange(); }
+}
+document.getElementById("sleepList").addEventListener("focusout", ()=>{
+  if (!sleepPendingBed) return;
+  /* 시 → 분으로 옮긴 것이나 선택 창이 떠서 창 초점만 잃은 것은 아직 입력 중이다 */
+  setTimeout(()=>{
+    const a = document.activeElement, w = a && a.closest && a.closest('#sleepList .time-sel[data-k="bed"]');
+    if (w && w.closest(".sleep-row").dataset.d === sleepPendingBed) return;
+    commitBedHabit();
+  }, 0);
+});
+/* 시만 고르고 앱을 떠나도 정각으로 판단해 남긴다. 돌아와 분을 고치면 다시 계산한다 */
+function commitSleepEntry(){
+  if (!sleepPendingBed && !hbTargetPending) return;
+  commitBedHabit(); commitBedTarget(); persistNow();
+}
+window.addEventListener("pagehide", commitSleepEntry);
+document.addEventListener("visibilitychange", ()=>{ if (document.visibilityState === "hidden") commitSleepEntry(); });
 document.getElementById("wakeNow").addEventListener("click", ()=>{
   const t = today();
   S.sleep[t] = Object.assign({}, S.sleep[t], { wake: hm(new Date()) });
@@ -1168,9 +1197,10 @@ document.getElementById("wakeNow").addEventListener("click", ()=>{
 document.getElementById("bedNow").addEventListener("click", ()=>{
   const t = today();
   S.sleep[t] = Object.assign({}, S.sleep[t], { bed: hm(new Date()) });
-  const ticked = hbSleepSync([addDays(t,-1), t], { quiet:true });
+  sleepPendingBed = null;
+  const r = hbSleepSync([addDays(t,-1), t], { quiet:true }), ticked = r.on;
   save(); renderSleep(); renderCalendar();
-  if (ticked){ renderHabits(); renderWorkout(); hbAfterChange(); }
+  if (r.on || r.off){ renderHabits(); renderWorkout(); hbAfterChange(); }
   toast(tx("취침 {bed} 기록{opt}",{bed:S.sleep[t].bed,opt:(ticked ? " "+tx("— 습관도 체크했습니다") : "")}));
 });
 
@@ -5395,6 +5425,7 @@ document.getElementById("habitList").addEventListener("click", async e=>{
   else { const cell = e.target.closest(".gd"); if (cell) d = cell.dataset.d; }
   if (!d) return;
   if (h.log[d]) delete h.log[d]; else h.log[d] = true;
+  hbAutoClear(h, d);
   save(); hbRefreshRow(h); hbAfterChange();
 });
 document.getElementById("habitList").addEventListener("change", e=>{
@@ -5403,6 +5434,7 @@ document.getElementById("habitList").addEventListener("change", e=>{
   const d = woDay || today(), v = inp.value.replace(/\s+/g, " ").trim();
   hbSetNote(d, h.id, v);
   if (v && !h.log[d]) h.log[d] = true;               /* 적으면 체크. 지워도 체크는 풀지 않는다 */
+  if (v) hbAutoClear(h, d);
   save(); hbRefreshRow(h); hbAfterChange();
 });
 document.getElementById("habitList").addEventListener("keydown", e=>{
@@ -5410,27 +5442,55 @@ document.getElementById("habitList").addEventListener("keydown", e=>{
 });
 
 /* 수면 연동 — 날짜 X의 습관 = X일 밤의 취침. 그 밤은 X칸의 저녁 시각이나 X+1칸의 새벽 시각에
-   적혀 있으므로 수면 카드와 같은 bedStartFor(X+1)로 찾는다. 목표 이전이면 체크만 켠다 */
+   적혀 있으므로 수면 카드와 같은 bedStartFor(X+1)로 찾는다. 목표 이전이면 체크를 켠다.
+   자동으로 켠 날은 h.sleepAuto = { 날짜:true }에 적어 두고, 취침을 고치거나 지워 목표 이전이 아니게 되면 그 체크만 푼다.
+   손으로 누른 체크와 이 표시가 없던 때(1.16.0까지)의 체크는 풀지 않는다.
+   opts.tickOnly — 목표 시각을 바꿔 지난 날을 훑을 때는 켜기만 한다.
+   반환: { on:켠 날 수, off:푼 날 수 } */
+function hbAutoClear(h, d){
+  if (!h.sleepAuto) return;
+  delete h.sleepAuto[d];
+  if (!Object.keys(h.sleepAuto).length) delete h.sleepAuto;
+}
 function hbSleepSync(dates, opts){
-  const c = hbCfg(); if (!c.sleepHabitId || !/^\d\d:\d\d$/.test(c.bedTarget||"")) return 0;
-  const h = S.habits.find(x=>x.id === c.sleepHabitId); if (!h) return 0;
-  let n = 0;
+  const o = opts || {}, out = { on:0, off:0 };
+  const c = hbCfg(); if (!c.sleepHabitId || !/^\d\d:\d\d$/.test(c.bedTarget||"")) return out;
+  const h = S.habits.find(x=>x.id === c.sleepHabitId); if (!h) return out;
   dates.forEach(X=>{
     if (X > today()) return;
-    const start = bedStartFor(addDays(X, 1)); if (!start) return;
+    const start = bedStartFor(addDays(X, 1));
     const tgtDay = c.bedTarget >= "12:00" ? X : addDays(X, 1);
-    if (start <= new Date(tgtDay+"T"+c.bedTarget+":00") && !h.log[X]){ h.log[X] = true; n++; }
+    if (start && start <= new Date(tgtDay+"T"+c.bedTarget+":00")){
+      if (!h.log[X]){ h.log[X] = true; h.sleepAuto = h.sleepAuto || {}; h.sleepAuto[X] = true; out.on++; }
+    } else if (!o.tickOnly && h.sleepAuto && h.sleepAuto[X]){
+      if (h.log[X]){ delete h.log[X]; out.off++; }
+      hbAutoClear(h, X);
+    }
   });
-  if (n && !(opts && opts.quiet)) toast(tx("수면 기록으로 '{name}'을 체크했습니다.",{name:h.name}));
-  return n;
+  if (!o.quiet){
+    if (out.on) toast(tx("수면 기록으로 '{name}'을 체크했습니다.",{name:h.name}));
+    else if (out.off) toast(tx("고친 취침 시각에 맞춰 '{name}' 자동 체크를 풀었습니다.",{name:h.name}));
+  }
+  return out;
 }
 function hbSleepBackfill(){
-  const n = hbSleepSync(hbDays(), { quiet:true });
+  const n = hbSleepSync(hbDays(), { quiet:true, tickOnly:true }).on;
   if (n) toast(tx("최근 30일 수면 기록으로 {n}일을 체크했습니다.",{n:n}));
 }
+/* 키보드로 치면 한 자리마다 change가 온다 — 목표 시각은 바로 저장하되, 지난 30일 체크는 칸을 떠나거나 Enter를 누를 때 한다 */
+let hbTargetPending = false;
+function commitBedTarget(){
+  if (!hbTargetPending) return;
+  hbTargetPending = false;
+  hbSleepBackfill(); save(); renderHabits(); renderWorkout(); hbAfterChange();
+}
 document.getElementById("hbBedTarget").addEventListener("change", e=>{
-  hbCfg().bedTarget = e.target.value || ""; hbSleepBackfill(); save(); renderHabits(); hbAfterChange();
+  hbCfg().bedTarget = e.target.value || ""; hbTargetPending = true; save();
 });
+document.getElementById("hbBedTarget").addEventListener("blur", e=>{
+  if (document.activeElement !== e.target) commitBedTarget();   /* 시각 선택 창이 떠서 창 초점만 잃은 것은 제외 */
+});
+document.getElementById("hbBedTarget").addEventListener("keydown", e=>{ if (e.key === "Enter") commitBedTarget(); });
 
 /* ══ 운동 기록 ═════════════════════════════════════════
    S.workout = { exercises:[{id,name,unit,sets,target}], log:{ 날짜:{ sets:{종목id:"12/12/10"}, test, note } }, habitId }
@@ -5522,6 +5582,7 @@ function woTickHabit(){
   const W = woState(); if (!W.habitId) return;
   const h = S.habits.find(x=>x.id === W.habitId); if (!h) return;
   if (!h.log[woDay]){ h.log[woDay] = true; toast(tx("습관 '{name}'도 체크했습니다.",{name:h.name})); }
+  hbAutoClear(h, woDay);
 }
 /* 운동 기록이 바뀌면 붙어 있는 습관 행(체크·요약)만 고친다 */
 function woSyncHabitRow(){

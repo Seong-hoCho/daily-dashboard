@@ -1696,6 +1696,10 @@ function goalWeak(m){ return /근거\s*(가장\s*)?약/.test(m.note||""); }
 /* 지표 '비고'가 "근거: …"로 시작하면 그 뒤를 요약 타일에 근거 한 줄로 보여 준다.
    값과 근거는 노트에서 함께 고친다(시계열 행이 늘 때 비고도 바꾼다) — 문구는 공개 코드에 두지 않는다 */
 function goalBasis(m){ const x = /^\s*근거\s*[:：]\s*(.+)$/.exec(m.note||""); return x ? x[1].trim() : ""; }
+/* 묶음이 '숨김'인 지표는 카드(타일·칩·범례·그래프·이정표 띠)에서 뺀다. 노트의 행과 '표로 보기'의 이력은 그대로 —
+   묶음을 다시 적으면 돌아온다. 색은 노트 순서로 정하므로(goalColor) 숨겨도 다른 지표 색이 바뀌지 않는다 */
+function goalShown(m){ return String(m.group||"").trim() !== "숨김"; }
+function goalMetrics(){ return goalsData ? goalsData.metrics.filter(goalShown) : []; }
 function goalShort(m){ return m.short || (m.name.length > 8 ? m.name.slice(0,8)+"…" : m.name); }
 function goalRange(r){ return r.lo === r.hi ? r.lo+"%" : r.lo+"~"+r.hi+"%"; }
 function goalMid(r){ return (r.lo + r.hi) / 2; }
@@ -1743,7 +1747,7 @@ function goalSelected(){
   if (Array.isArray(a)) return a;
   const d = goalCfg().defaults;
   if (d.length) return d.slice();
-  return goalsData ? goalsData.metrics.filter(m=>m.group).map(m=>m.key) : [];
+  return goalMetrics().filter(m=>m.group).map(m=>m.key);
 }
 function goalX(d, L, R, cfg){
   const t0 = new Date(cfg.start+"T00:00:00"), t1 = new Date(cfg.end+"T00:00:00");
@@ -1828,7 +1832,7 @@ function renderGoals(){
   const rowsN = Object.keys(by).reduce((a,k)=>a+by[k].length, 0);
   const warns = goalsData.warnings.slice();
   Object.keys(unknown).forEach(k=>warns.push({ line:null, reason:tx("'지표' 표에 없는 key라 그래프에서 뺐습니다: {k} ({v}행)",{k:k,v:unknown[k]}) }));
-  statEl.textContent = tx("{n}개 지표 · 갱신 {hm}{opt}",{n:goalsData.metrics.length,hm:hm(goalsAt),opt:(warns.length ? " "+tx("· 경고 {n}",{n:warns.length}) : "")});
+  statEl.textContent = tx("{n}개 지표 · 갱신 {hm}{opt}",{n:goalMetrics().length,hm:hm(goalsAt),opt:(warns.length ? " "+tx("· 경고 {n}",{n:warns.length}) : "")});
   statEl.title = warns.map(w=>(w.line ? tx("줄 {line}:",{line:w.line})+" " : "")+w.reason).join("\n");
 
   renderGoalTiles(by);
@@ -1897,7 +1901,7 @@ function renderGoalDiligence(){
 /* 요약 타일 — 노트 '지표' 표의 묶음마다 한 타일. 묶음이 빈 지표는 타일에 넣지 않는다 */
 function renderGoalTiles(by){
   const groups = [];
-  goalsData.metrics.forEach(m=>{
+  goalMetrics().forEach(m=>{
     if (!m.group) return;
     let g = groups.find(x=>x.name===m.group);
     if (!g){ g = { name:m.group, ms:[] }; groups.push(g); }
@@ -1911,7 +1915,9 @@ function renderGoalTiles(by){
       (goalBasis(m) ? "<span class=\"gt-b\">"+tx("근거: {t}",{t:esc(goalBasis(m))})+"</span>" : "")+"</div>";
   };
   document.getElementById("goalTiles").innerHTML = groups.map(g=>{
-    const weak = g.ms.filter(goalWeak).map(m=>m.note);
+    /* 묶음에 지표가 여럿이면 어느 지표의 '근거 약함'인지 짧은 이름을 붙인다(묶음 전체가 약한 것처럼 읽히지 않게) */
+    const weak = g.ms.filter(goalWeak).map(m=>g.ms.length > 1
+      ? goalShort(m)+" "+(String(m.note).match(/근거\s*(가장\s*)?약함?/)||[m.note])[0] : m.note);
     return '<div class="goal-tile"><div class="gt-h">'+esc(g.name)+
       (weak.length ? ' <span class="mini">'+esc(weak.join(" · "))+'</span>' : '')+'</div>'+
       g.ms.map(row).join("")+'</div>';
@@ -1926,7 +1932,7 @@ function goalRest(m){
 /* 짧은 이름 풀이 — 그래프 라벨·칩은 짧은 이름만 쓰므로, 대시보드만 보고도
    무엇인지 알 수 있게 노트 '지표' 표의 이름과 비고를 그대로 보여 준다 */
 function renderGoalLegend(){
-  const ms = goalsData.metrics.filter(m=>goalShort(m) !== m.name);
+  const ms = goalMetrics().filter(m=>goalShort(m) !== m.name);
   document.getElementById("goalLegend").innerHTML = ms.map(m=>
     '<div class="gl-row">'+goalSwatch(m)+'<b>'+esc(goalShort(m))+'</b><span>'+esc(m.name)+
       (m.note ? ' <span class="gl-note">· '+esc(m.note)+'</span>' : '')+'</span></div>').join("");
@@ -1938,7 +1944,7 @@ function goalSwatch(m){
 }
 function renderGoalChips(){
   const sel = goalSelected();
-  document.getElementById("goalChips").innerHTML = goalsData.metrics.map(m=>
+  document.getElementById("goalChips").innerHTML = goalMetrics().map(m=>
     '<button type="button" class="gchip" data-gkey="'+esc(m.key)+'" aria-pressed="'+(sel.indexOf(m.key) > -1)+'" title="'+esc(m.name+(m.note ? " — "+m.note : ""))+'">'+
       goalSwatch(m) + esc(goalShort(m)) + (goalWeak(m) ? " <span class=\"weak\">"+tx("근거 약함")+"</span>" : '') + '</button>').join("");
 }
@@ -1947,7 +1953,7 @@ function renderGoalChips(){
 function renderGoalChart(by, cfg){
   const el = document.getElementById("goalChart");
   const sel = goalSelected();
-  const ms = goalsData.metrics.filter(m=>sel.indexOf(m.key) > -1 && (by[m.key]||[]).length);
+  const ms = goalMetrics().filter(m=>sel.indexOf(m.key) > -1 && (by[m.key]||[]).length);
   const W = goalWidth(), H = MOBILE.matches ? 190 : 220;
   const L = 34, R = W - 10, T = 22, B = H - 24, t = today();
   const y = v => +(B - v / 100 * (B - T)).toFixed(1);
@@ -2032,7 +2038,7 @@ function renderGoalStrip(){
   const items = [];
   if (goalsData && !goalsErr){
     const { by } = goalByKey(), groups = {};
-    goalsData.metrics.forEach(m=>(by[m.key]||[]).forEach((r,i,a)=>{
+    goalMetrics().forEach(m=>(by[m.key]||[]).forEach((r,i,a)=>{
       if (!r.milestone || r.date > t) return;
       const k = r.date+"|"+r.milestone;
       (groups[k] = groups[k] || { done:true, date:r.date, label:r.milestone, lines:[] })

@@ -3071,7 +3071,7 @@ function trStart(){
   const task = document.getElementById("trTask").value.trim();
   const mode = trMode(), now = Date.now();
   const link = (trPicked && trPicked.text === task) ? trPicked : null;
-  trRun = { mode, subject, task, sub: trSub, mix: trMix, link, start: now, phase:"focus", phaseStart: now, round: 0 };
+  trRun = { mode, subject, task, sub: trSub, link, start: now, phase:"focus", phaseStart: now, round: 0 };
   if (mode === "pomo"){
     trRun.phaseEnd = now + pomoMin("pomoWork") * 60000;
     trAudioPrime();
@@ -3272,11 +3272,11 @@ function renderTracker(){
     const se = document.getElementById("trSubject"), te = document.getElementById("trTask");
     if (a !== se) se.value = trRun.subject;
     if (a !== te) te.value = trRun.task;
-    trSub = trRun.sub || ""; trMix = trRun.mix || [];
+    trSub = trRun.sub || "";
   }
   renderTrPick();
   renderTrSubs();
-  renderTrMix();
+ 
   renderTrRecent();
   const t = today();
   const todayMin = S.sessions.filter(x=>x.date===t).reduce((a,x)=>a+x.minutes,0);
@@ -3303,8 +3303,8 @@ document.getElementById("trSubs").addEventListener("click", e=>{
   trSyncRun(); renderTrSubs();
   const again = [...document.querySelectorAll("#trSubs [data-sub]")].find(x=>x.dataset.sub === name); if (again) again.focus();
 });
-/* ── 섞은 과목 줄 — 위 입력칸(#trMix)과 고치기 줄이 함께 쓴다. p = { subject, sub, typed }, min은 고치기에서만 ── */
-let trMix = [];   /* 첫 과목(#trSubject) 말고 더한 과목들 */
+/* ── 섞은 과목 줄 — 타임테이블의 고치기 줄에서만 쓴다(기록을 시작할 때는 과목 하나만 고른다).
+   p = { subject, sub, typed } ── */
 function subOpts(subject, task, sub){
   const auto = subInfer(subject, task);
   return '<option value="">'+esc(auto ? tx("자동: {sub}",{sub:auto}) : tx("세부 미지정"))+'</option>'+
@@ -3320,7 +3320,7 @@ function mixRowHtml(p, i, task, min){
     (!typed && h.kids.length ? '<select data-f="lv2" aria-label="'+esc(tx("과목"))+'">'+h.two+'</select>' : "")+
     (typed ? '<input type="text" data-f="subject" list="trSubjectList" placeholder="'+esc(tx("과목"))+'" aria-label="'+esc(tx("과목"))+'" autocomplete="off" value="'+esc(p.subject)+'">' : "")+
     (subsOf(subj).length ? '<select data-f="sub" aria-label="'+esc(tx("세부 과목"))+'">'+subOpts(subj, task, p.sub)+'</select>' : "")+
-    '<span class="mix-end">'+(min === undefined ? "" : mixMinHtml(i+1, min))+
+    '<span class="mix-end">'+mixMinHtml(i+1, min)+
     '<button type="button" class="icon-btn" data-act="mixdel" title="'+esc(tx("이 과목 빼기"))+'" aria-label="'+esc(tx("이 과목 빼기"))+'">×</button></span></div>';
 }
 /* 섞은 과목 줄의 입력 → p에 반영. 줄을 다시 그려야 하면 초점을 줄 칸 이름을 돌려준다 */
@@ -3338,38 +3338,14 @@ function mixFocus(box, i, f){
   const row = box.querySelector('.mix-row[data-mi="'+i+'"]'); if (!row) return;
   const el = row.querySelector('[data-f="'+f+'"]') || row.querySelector("[data-f]"); if (el) el.focus();
 }
-function renderTrMix(){
-  const box = document.getElementById("trMix"), add = document.getElementById("trMixAdd"); if (!box) return;
-  const a = document.activeElement;
-  if (!(a && a.dataset.f === "subject" && box.contains(a)))   /* 글자를 적는 중이면 다시 그리지 않는다 */
-    setHtmlIfChanged(box, trMix.map((p,i)=>mixRowHtml(p, i, document.getElementById("trTask").value)).join("")+
-      (trMix.length ? '<div class="mini">'+esc(tx("시간은 똑같이 나눕니다. 비중은 기록 뒤 ✎에서 고칩니다."))+'</div>' : ""));
-  box.hidden = !trMix.length;
-  add.hidden = !document.getElementById("trSubject").value.trim() || trMix.length >= MIX_MAX-1;
-}
-document.getElementById("trMixAdd").addEventListener("click", ()=>{
-  trMix = trMix.concat({ subject:"", sub:"" });
-  trSyncRun(); renderTrMix(); mixFocus(document.getElementById("trMix"), trMix.length-1, "lv1");
-});
-document.getElementById("trMix").addEventListener("input", e=>{
-  const row = e.target.closest(".mix-row"); if (!row) return;
-  const i = +row.dataset.mi, to = mixInput(trMix[i], e.target);
-  trSyncRun(); renderTrRecent();
-  if (to){ renderTrMix(); mixFocus(document.getElementById("trMix"), i, to); }
-});
-document.getElementById("trMix").addEventListener("change", e=>{ if (e.target.dataset.f === "subject") setTimeout(renderTrMix, 0); });
-document.getElementById("trMix").addEventListener("click", e=>{
-  const b = e.target.closest('[data-act="mixdel"]'); if (!b) return;
-  const i = +b.closest(".mix-row").dataset.mi;
-  trMix = trMix.filter((p,j)=>j !== i);
-  trSyncRun(); renderTrMix(); renderTrRecent(); document.getElementById("trMixAdd").focus();
-});
 /* 진행 중인 기록의 과목·할 일을 입력칸 값으로 맞춘다(이 기기 localStorage에만 저장) */
 function trSyncRun(){
   if (!trRun) return;
   const subject = document.getElementById("trSubject").value.trim();
   const task = document.getElementById("trTask").value.trim();
-  trRun.subject = subject; trRun.task = task; trRun.sub = trSub; trRun.mix = trMix;
+  /* 1.15에서 여러 과목으로 시작해 아직 재는 중인 기록은 그대로 끝까지 가져간다. 과목을 바꾸면 그 과목 하나로 */
+  if (subject !== trRun.subject) delete trRun.mix;
+  trRun.subject = subject; trRun.task = task; trRun.sub = trSub;
   trRun.link = (trPicked && trPicked.text === task) ? trPicked : null;
   trStore(); trPaint();
 }
@@ -3379,8 +3355,8 @@ function trChoose(x){
   trSubjTyped = false;
   document.getElementById("trSubject").value = trTaskSubject(x);
   document.getElementById("trTask").value = trPicked.text;
-  trSub = ""; trMix = [];
-  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix();
+  trSub = "";
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
 }
 document.getElementById("trPick").addEventListener("change", e=>{
   const v = e.target.value;
@@ -3388,7 +3364,7 @@ document.getElementById("trPick").addEventListener("change", e=>{
   const x = trOpenTasks().find(y=>trKey(y) === v);
   if (x) trChoose(x);
 });
-document.getElementById("trSubject").addEventListener("input", ()=>{ trSub = ""; renderTrPick(); trSyncRun(); renderTrRecent(); renderTrSubs(); renderTrMix(); });
+document.getElementById("trSubject").addEventListener("input", ()=>{ trSub = ""; renderTrPick(); trSyncRun(); renderTrRecent(); renderTrSubs(); });
 /* 고르기 칸에서 과목을 바꾼다 — 다른 과목의 할 일을 골라 둔 상태면 그 연결과 할 일 칸을 비운다 */
 function trSetSubject(v){
   trSubjTyped = false; trSub = "";
@@ -3396,7 +3372,7 @@ function trSetSubject(v){
   if (trPicked && trPicked.subject !== v){
     trPicked = null; document.getElementById("trPick").value = ""; document.getElementById("trTask").value = "";
   }
-  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix();
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
 }
 document.getElementById("trLv1").addEventListener("change", e=>{
   const v = e.target.value;
@@ -3435,8 +3411,8 @@ document.getElementById("trAfter").addEventListener("click", e=>{
   const b = e.target.closest('[data-act="trdone"]'); if (b) trMarkDone(b);
 });
 
-/* 최근 공부 칩 — 최근 30일 기록에서 (과목, 할 일) 조합을 최신순으로 5개. 한 번 눌러 채운다 */
-function mixKey(l){ return JSON.stringify(l.filter(p=>p.subject).map(p=>[p.subject, p.sub||""])); }
+/* 최근 공부 칩 — 최근 30일 기록에서 (과목, 할 일) 조합을 최신순으로 5개. 한 번 눌러 채운다.
+   여러 과목을 섞은 기록은 첫 과목으로 채운다 */
 function trRecentList(){
   const from = addDays(today(), -30), seen = {}, out = [];
   S.sessions.filter(x=>x.date >= from)
@@ -3444,10 +3420,10 @@ function trRecentList(){
     .forEach(x=>{
       const subject = canonSubject(subjName(x)), task = (x.task||"").trim();
       if (!subject && !task) return;
-      const sub = x.sub || "", mix = sessParts(x).slice(1).map(p=>({ subject:canonSubject(p.subject), sub:p.sub }));
-      const k = subject+"\u0001"+task+"\u0001"+sub+"\u0001"+mixKey(mix);
+      const sub = x.sub || "";
+      const k = subject+"\u0001"+task+"\u0001"+sub;
       if (seen[k] || out.length >= 5) return;
-      seen[k] = 1; out.push({ subject, task, sub, mix });
+      seen[k] = 1; out.push({ subject, task, sub });
     });
   return out;
 }
@@ -3456,8 +3432,8 @@ function renderTrRecent(){
   const list = trRecentList();
   const cs = document.getElementById("trSubject").value.trim(), ct = document.getElementById("trTask").value.trim();
   setHtmlIfChanged(box, list.map((w,i)=>{
-    const on = w.subject === cs && w.task === ct && w.sub === trSub && mixKey(w.mix) === mixKey(trMix);
-    const label = [partsLabel([w].concat(w.mix)), w.task].filter(Boolean).join(" · ");
+    const on = w.subject === cs && w.task === ct && w.sub === trSub;
+    const label = [partsLabel([w]), w.task].filter(Boolean).join(" · ");
     return '<button type="button" class="wchip'+(on ? " on" : "")+'" data-i="'+i+'" aria-pressed="'+on+'" title="'+esc(label)+'">'+esc(label)+'</button>';
   }).join(""));
   box.hidden = !list.length;
@@ -3466,13 +3442,13 @@ document.getElementById("trRecent").addEventListener("click", e=>{
   const b = e.target.closest(".wchip"); if (!b) return;
   const w = trRecentList()[+b.dataset.i]; if (!w) return;
   const x = w.task ? trOpenTasks().find(y=>trTaskText(y) === w.task && trTaskSubject(y) === w.subject) : null;
-  if (x){ trChoose(x); if (w.sub || w.mix.length){ trSub = w.sub; trMix = w.mix; trSyncRun(); renderTrRecent(); renderTrSubs(); renderTrMix(); } return; }
+  if (x){ trChoose(x); if (w.sub){ trSub = w.sub; trSyncRun(); renderTrRecent(); renderTrSubs(); } return; }
   trPicked = null; document.getElementById("trPick").value = "";
   trSubjTyped = false;
   document.getElementById("trSubject").value = w.subject;
   document.getElementById("trTask").value = w.task;
-  trSub = w.sub; trMix = w.mix;
-  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix();
+  trSub = w.sub;
+  trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs();
 });
 
 /* Tasks.md에서 고르기 — 과목 칩으로 좁힌 짧은 목록 + 검색. 긴 드롭다운 대신 쓴다 */
@@ -3535,8 +3511,8 @@ document.getElementById("trSheetList").addEventListener("click", e=>{
     trPicked = null; document.getElementById("trPick").value = "";
     trSubjTyped = false;
     document.getElementById("trSubject").value = so.dataset.subjOnly;
-    document.getElementById("trTask").value = ""; trSub = ""; trMix = [];
-    trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); renderTrMix(); closeTrSheet(); return;
+    document.getElementById("trTask").value = ""; trSub = "";
+    trSyncRun(); renderTrPick(); renderTrRecent(); renderTrSubs(); closeTrSheet(); return;
   }
   const b = e.target.closest("[data-key]"); if (!b) return;
   const x = trOpenTasks().find(y=>trKey(y) === b.dataset.key);
@@ -3565,7 +3541,7 @@ document.getElementById("sessAdd").addEventListener("click", async ()=>{
   const task = document.getElementById("trTask").value.trim();
   const sess = mixApply({ id:uid(), subject, task, date, minutes:parsed.minutes,
     startTime:parsed.startTime, endTime:parsed.endTime,
-    at:new Date().toISOString(), manual:true }, [{ subject, sub:trSub }].concat(trMix));
+    at:new Date().toISOString(), manual:true }, [{ subject, sub:trSub }]);
   S.sessions.push(sess);
   rangeEl.value = "";
   save(); renderAll();
@@ -3604,8 +3580,11 @@ function ttMinShow(skip){
 function ttMixHtml(){
   const m = ttMins(), n = ttEdit.mix.length;
   return (n ? mixMinHtml(0, m[0]) : "")+ttEdit.mix.map((p,i)=>mixRowHtml(p, i, ttEdit.task, m[i+1])).join("")+
-    '<span class="tt-e-add">'+(n < MIX_MAX-1 ? '<button type="button" class="ghost sm" data-act="mixadd">'+esc(tx("+ 과목 추가"))+'</button>' : "")+
-    (n ? '<span class="mini">'+esc(tx("한 과목의 시간을 고치면 나머지가 맞춰집니다."))+'</span>' : "")+'</span>';
+    (n ? '<span class="mini tt-e-note">'+esc(tx("한 과목의 시간을 고치면 나머지가 맞춰집니다."))+'</span>' : "");
+}
+/* 여러 과목을 함께 한 기록이면 이미 있는 과목을 하나 더 고른다 — 새 과목을 만드는 단추가 아니다. 취소·저장과 한 줄에 둔다 */
+function ttMixAddHtml(){
+  return ttEdit.mix.length < MIX_MAX-1 ? '<button type="button" class="ghost sm" data-act="mixadd">'+esc(tx("+ 함께 한 과목"))+'</button>' : "";
 }
 function ttTyped(){ return !!ttEdit.typed || !subjSteps(ttEdit.subject).groups.length; }
 /* 고치기 줄의 시험 · 과목 칸 — 위 입력칸과 같은 방식 */
@@ -3632,7 +3611,7 @@ function renderTimetable(){
   list.innerHTML = rows.length ? rows.map(x=>{
     const name = subjName(x), parts = sessParts(x), many = parts.length > 1;
     if (ttEdit && ttEdit.id === x.id){
-      return "<div class=\"tt-edit\" data-id=\""+x.id+"\">"+ttStepHtml()+"<input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\"" + (ttTyped() ? "" : " hidden")+" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\">"+ttSubHtml()+ttMixHtml()+"<input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\"><button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
+      return "<div class=\"tt-edit\" data-id=\""+x.id+"\">"+ttStepHtml()+"<input type=\"text\" class=\"tt-e-subj\" data-f=\"subject\"" + (ttTyped() ? "" : " hidden")+" list=\"trSubjectList\" placeholder=\""+tx("과목")+"\" aria-label=\""+tx("과목")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.subject)+"\">"+ttSubHtml()+ttMixHtml()+"<input type=\"text\" class=\"tt-e-range\" data-f=\"range\" inputmode=\"numeric\" placeholder=\"15:55-19:00\" aria-label=\""+tx("시간 범위")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.range)+"\"><input type=\"text\" class=\"tt-e-task\" data-f=\"task\" placeholder=\""+tx("할 일")+"\" aria-label=\""+tx("할 일")+"\" autocomplete=\"off\" value=\""+esc(ttEdit.task)+"\"><span class=\"tt-e-btns\">"+ttMixAddHtml()+"<button type=\"button\" class=\"ghost sm\" data-act=\"cancelsess\">"+tx("취소")+"</button><button type=\"button\" class=\"btn sm\" data-act=\"savesess\">"+tx("저장")+"</button></span></div>";
     }
     return "<div class=\"tt-row\" data-id=\""+x.id+"\"><span class=\"tt-time\">"+x.startTime+"–"+x.endTime+"</span><span class=\""+"tt-subj"+(many ? " many" : "")+(name && name!==tx("삭제된 과목")?"":" gone")+"\">"+(many ? parts.map(p=>'<span class="tt-part">'+esc(subjFull(p.subject, subPick(p.subject, x.task, p.sub)))+' <b>'+esc(fmtHM(p.min))+'</b></span>').join("")+
         '<span class="tt-many">'+esc(tx("여러 과목")+" · "+(x.mix.every(p=>p.min > 0) ? tx("시간 직접 나눔") : tx("시간 똑같이 나눔")))+'</span>'
@@ -4445,7 +4424,7 @@ function dayStart(b){
   trSubjTyped = false;
   document.getElementById("trSubject").value = subj;
   document.getElementById("trTask").value = b.title;
-  trPicked = null; trSub = ""; trMix = []; const pk = document.getElementById("trPick"); if (pk) pk.value = "";
+  trPicked = null; trSub = ""; const pk = document.getElementById("trPick"); if (pk) pk.value = "";
   trStart();
   revealCard(card); card.scrollIntoView({behavior:"smooth", block:"center"});
   toast(tx("'{title}' 기록을 시작했습니다.",{title:b.title}));

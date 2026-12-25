@@ -554,8 +554,8 @@ Object.assign(I18N_DICT.en, {
     "Move failed: {v}",
   "공부 계획 {n}개를 Tasks.md로 옮겼습니다.":
     "Moved {n} study {n:plan|plans} to Tasks.md.",
-  "'{name}'을 추가했습니다 — ⋯에서 세트 입력·수면 자동 체크를 붙일 수 있습니다.":
-    "Added '{name}' — you can attach set logging and sleep auto-check from ⋯.",
+  "'{name}'을 추가했습니다 — ⋯에서 하는 요일을 정하고 세트 입력·수면 자동 체크를 붙일 수 있습니다.":
+    "Added '{name}' — you can pick its days and attach set logging and sleep auto-check from ⋯.",
   "수업":
     "Class",
   "고정":
@@ -1933,6 +1933,22 @@ Object.assign(I18N_DICT.en, {
   "'{name}' 쉬는 동안은 놓친 날로 세지 않습니다.": "While {name} is paused, those days won't count as misses.",
   "쉬기 예정을 취소했습니다.": "Planned pause cancelled.",
   "'{name}'을 오늘부터 다시 셉니다.": "{name} counts again from today.",
+  /* 습관 하는 요일 (2026-12-25) */
+  "{name} 하는 요일": "Days for {name}",
+  "하는 요일": "Days of the week",
+  "월·수·토처럼 정한 요일만 세기": "Count only the days you choose, like Mon, Wed and Sat",
+  "적용 범위": "Apply to",
+  "지난 기록까지": "Past records too",
+  "오늘부터": "From today",
+  "고르지 않은 요일은 놓친 날로 세지 않아 연속 기록이 이어집니다. 그날에도 했으면 체크하세요. 한 날로 셉니다.":
+    "Days you don't pick don't count as misses, so your streak carries on. If you do it on one of those days anyway, check it and it counts as done.",
+  "{a}일 중": "{a} {a:day|days}:",
+  "쉬는 요일": "rest day",
+  "요일을 하나 이상 골라 주세요.": "Pick at least one day.",
+  "'{name}'을 매일 셉니다.": "{name} now counts every day.",
+  "'{name}'을 {days}만 셉니다.": "{name} now counts only on {days}.",
+  "습관마다 하는 날이 다르면 <b>⋯</b>의 <b>하는 요일</b>에서 고릅니다(예: 월·수·토). 고르지 않은 요일은 체크하지 않아도 연속·최장·달성률에서 놓친 날로 세지 않습니다.":
+    "If a habit isn't for every day, choose its days under <b>⋯</b> → <b>Days of the week</b> (for example Mon, Wed, Sat). Leaving the other days unchecked doesn't count as a miss in your streak, best run or completion rate.",
   /* 주간 분석 (2026-12-18) */
   "주간 분석": "Weekly analysis",
   "이전 주": "Previous week",

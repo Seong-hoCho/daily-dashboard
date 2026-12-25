@@ -1461,6 +1461,12 @@ button.db-time{display:block;background:none;border:0;padding:0;margin:0;text-al
 .gd.off{background:repeating-linear-gradient(135deg,var(--rule2) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--rule)}
 .gd.off.today{box-shadow:inset 0 0 0 2px var(--hl)}
 .hb-chk.paused{border-style:dashed}
+/* 하는 요일(2026-12-25) — 쉬는 요일 칸은 작은 점, 놓친 날(채운 회색)과 구분 */
+.gd.rest{background:radial-gradient(circle,var(--ink3) 0 1.5px,transparent 2px)}
+.hb-rest{display:inline-block;margin-left:7px;font-size:12px;font-weight:500;color:var(--ink2);border:1px dashed var(--rule);border-radius:var(--r-pill);padding:0 8px;vertical-align:1px}
+.hb-wd{flex-basis:100%;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:420px}
+.hb-wd .blk-day{min-width:0}
+.hb-pform .seg{align-self:center}
 .hb-pause{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px;padding-left:35px}
 .hb-ptag{font-size:12px;font-weight:500;color:var(--ink2);background:var(--paper);border:1px dashed var(--rule);border-radius:var(--r-pill);padding:3px 10px}
 .hb-pform{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;margin:6px 0 4px;padding:10px;border:1px solid var(--rule);border-radius:10px;background:var(--paper)}

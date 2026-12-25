@@ -3818,13 +3818,13 @@ document.getElementById("habitAdd").addEventListener("click", ()=>{
   const name = el.value.replace(/\s+/g, " ").trim(); if(!name){ el.focus(); return; }
   S.habits.push({ id:uid(), name, log:{} }); el.value="";
   save(); renderAll(); hbAddShow(false);
-  toast(tx("'{name}'을 추가했습니다 — ⋯에서 세트 입력·수면 자동 체크를 붙일 수 있습니다.",{name:name}));
+  toast(tx("'{name}'을 추가했습니다 — ⋯에서 하는 요일을 정하고 세트 입력·수면 자동 체크를 붙일 수 있습니다.",{name:name}));
 });
 document.getElementById("habitName").addEventListener("keydown", e=>{
   if(e.key==="Enter" && !e.isComposing) document.getElementById("habitAdd").click();
   if(e.key==="Escape"){ e.target.value = ""; hbAddShow(false); document.getElementById("hbAddOpen").focus(); }
 });
-/* 쉬는 날(hbOff)은 연속을 끊지도, 늘리지도 않는다 */
+/* 쉬는 날(hbOff: 쉬는 기간·쉬는 요일)은 연속을 끊지도, 늘리지도 않는다 */
 function streaks(h){
   const t = today();
   let cur = 0;
@@ -5143,7 +5143,7 @@ document.getElementById("dayRefresh").addEventListener("click", ()=>{ fetchRouti
 setInterval(()=>{ if (document.visibilityState === "visible") { try{ renderDay(); }catch(e){} } }, 60000);
 
 /* ══ 습관 기록 ════════════════════════════════════════
-   S.habits = [{id,name,log}] — 형식은 그대로(목표 카드 성실성·습관 정원이 같은 형식을 읽는다).
+   S.habits = [{id,name,log}] (+ 선택 칸 pause·weekdays) — 기본 형식은 그대로(목표 카드 성실성·습관 정원이 같은 형식을 읽는다).
    S.habitNotes = { 날짜:{ 습관id:"한 것" } } — '한 것' 한 줄. 적으면 그날 체크된다.
    S.habitCfg = { sleepHabitId, bedTarget:"HH:MM" } — 수면 기록으로 자동 체크할 습관.
    세트 입력을 붙일 습관은 운동 기록의 S.workout.habitId를 그대로 쓴다.
@@ -5158,7 +5158,27 @@ function hbPausedOn(h, d){
   for (const s in p){ if (s <= d && (!p[s] || d <= p[s])) return true; }
   return false;
 }
-function hbOff(h, d){ return !(h.log && h.log[d]) && hbPausedOn(h, d); }
+/* 하는 요일(2026-12-25~) — h.weekdays = { 적용 시작일:"136" } (0=일 … 6=토). 그 날짜부터 다음 시작일 전까지 그 요일만 센다.
+   HB_WD_START는 '처음부터'. 이 칸이 없거나 첫 시작일보다 앞이면 매일이다. 시작일을 키로 두어 요일을 바꿔도
+   지난 기록의 계산이 그대로이고, 두 기기 합치기도 쉬기 기간과 같은 방식으로 된다. */
+const HB_WD_ALL = "0123456", HB_WD_START = "0000-00-00";
+function hbWeekdays(h, d){
+  const w = h.weekdays; if (!w) return HB_WD_ALL;
+  let key = "";
+  for (const s in w){ if (s <= d && s > key) key = s; }
+  return (key && typeof w[key] === "string" && w[key]) || HB_WD_ALL;
+}
+function hbRestDay(h, d){ return !!h.weekdays && hbWeekdays(h, d).indexOf(String(dayDow(d))) < 0; }
+/* fromToday: 오늘부터만 바꾼다. 아니면 지난 기록까지 이 요일로 센다 */
+function hbSetWeekdays(h, days, fromToday){
+  const w = fromToday ? Object.assign({}, h.weekdays) : {};
+  w[fromToday ? today() : HB_WD_START] = days;
+  const out = {}; let last = HB_WD_ALL;
+  Object.keys(w).sort().forEach(k=>{ if (w[k] !== last){ out[k] = w[k]; last = w[k]; } });
+  if (Object.keys(out).length) h.weekdays = out; else delete h.weekdays;
+}
+/* 세지 않는 날 = 쉬는 기간이나 쉬는 요일이고 체크도 없는 날 */
+function hbOff(h, d){ return !(h.log && h.log[d]) && (hbPausedOn(h, d) || hbRestDay(h, d)); }
 /* 지금 쉬는 중이거나 앞으로 쉴 기간 하나 — [시작, 끝] 또는 null */
 function hbPauseCur(h){
   const p = h.pause || {}, t = today();
@@ -5194,6 +5214,16 @@ function hbPauseLineHtml(h){
     : (e ? tx("쉬는 중 · {e}까지",{e:shortDate(e)}) : tx("쉬는 중 · 끝 날짜 없음"));
   return "<div class=\"hb-pause\"><span class=\"hb-ptag\">"+msg+"</span><button class=\"ghost sm\" data-act=\"resume\">"+(s > t ? tx("쉬기 취소") : tx("다시 시작"))+"</button></div>";
 }
+let hbDaysFormFor = null;
+function hbDaysFormHtml(h){
+  const cur = hbWeekdays(h, today()), fromToday = !!h.weekdays;   /* 처음 정할 때는 지난 기록까지, 바꿀 때는 오늘부터가 기본 */
+  const seg = (v, on, label)=>"<button type=\"button\" data-act=\"dayscope\" data-v=\""+v+"\" class=\""+(on ? "on" : "")+"\" aria-pressed=\""+on+"\">"+label+"</button>";
+  return "<div class=\"hb-pform\" role=\"group\" aria-label=\""+tx("{name} 하는 요일",{name:esc(h.name)})+"\">"+
+    "<div class=\"hb-wd\">"+BLK_DAY_ORDER.map(i=>"<button type=\"button\" class=\"blk-day\" data-act=\"daypick\" data-d=\""+i+"\" aria-pressed=\""+(cur.indexOf(String(i)) > -1)+"\" aria-label=\""+dowLong(i)+"\">"+DOW[i]+"</button>").join("")+"</div>"+
+    "<div class=\"seg\" role=\"group\" aria-label=\""+tx("적용 범위")+"\">"+seg("all", !fromToday, tx("지난 기록까지"))+seg("today", fromToday, tx("오늘부터"))+"</div>"+
+    "<div class=\"hb-pbtns\"><button class=\"btn sm\" data-act=\"daysgo\">"+tx("저장")+"</button><button class=\"ghost sm\" data-act=\"pausecancel\">"+tx("취소")+"</button></div>"+
+    "<p class=\"mini\">"+tx("고르지 않은 요일은 놓친 날로 세지 않아 연속 기록이 이어집니다. 그날에도 했으면 체크하세요. 한 날로 셉니다.")+"</p></div>";
+}
 function hbNote(d, id){ const n = hbNotes()[d]; return (n && n[id]) || ""; }
 function hbSetNote(d, id, v){
   const N = hbNotes();
@@ -5215,23 +5245,28 @@ function hbMenuHtml(h){
   const woOther = W.habitId && W.habitId !== h.id && S.habits.find(x=>x.id === W.habitId);
   const slOther = c.sleepHabitId && c.sleepHabitId !== h.id && S.habits.find(x=>x.id === c.sleepHabitId);
   const b = (act, label, title)=>'<button class="ghost sm" data-act="'+act+'"'+(title ? ' title="'+esc(title)+'"' : '')+'>'+label+'</button>';
-  return "<div class=\"hb-menu\" role=\"group\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">"+(k === "wo" ? b("wooff", tx("세트 입력 떼기")) : b("woon", tx("세트 입력 붙이기"), woOther ? tx("'{name}'에서 옮겨 옵니다",{name:woOther.name}) : tx("운동처럼 세트를 적는 습관")))+(k === "sleep" ? b("sleepoff", tx("수면 자동 체크 끄기")) : b("sleepon", tx("수면으로 자동 체크"), slOther ? tx("'{name}'에서 옮겨 옵니다",{name:slOther.name}) : tx("목표 시각 전에 자면 체크")))+(hbPauseCur(h) ? "" : b("pause", tx("잠시 쉬기"), tx("시험·여행 기간 — 놓친 날로 세지 않음")))+b("rename", tx("이름 바꾸기"))+"<button class=\"ghost sm danger\" data-act=\"delhabit\">"+tx("삭제")+"</button></div>";
+  return "<div class=\"hb-menu\" role=\"group\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">"+(k === "wo" ? b("wooff", tx("세트 입력 떼기")) : b("woon", tx("세트 입력 붙이기"), woOther ? tx("'{name}'에서 옮겨 옵니다",{name:woOther.name}) : tx("운동처럼 세트를 적는 습관")))+(k === "sleep" ? b("sleepoff", tx("수면 자동 체크 끄기")) : b("sleepon", tx("수면으로 자동 체크"), slOther ? tx("'{name}'에서 옮겨 옵니다",{name:slOther.name}) : tx("목표 시각 전에 자면 체크")))+b("days", tx("하는 요일"), tx("월·수·토처럼 정한 요일만 세기"))+(hbPauseCur(h) ? "" : b("pause", tx("잠시 쉬기"), tx("시험·여행 기간 — 놓친 날로 세지 않음")))+b("rename", tx("이름 바꾸기"))+"<button class=\"ghost sm danger\" data-act=\"delhabit\">"+tx("삭제")+"</button></div>";
 }
 function hbDays(){ const t = today(), days = []; for (let i=29;i>=0;i--) days.push(addDays(t,-i)); return days; }
 /* 습관 이름이 길면 제목 + 설명으로 나눠 보여 준다 — 첫 괄호 앞까지가 제목, 나머지는 작은 설명.
    저장된 이름은 그대로 두고 표시만 나눈다 */
-function hbNameHtml(name){
+function hbNameHtml(name, tag){
+  tag = tag || "";
   const i = name.search(/\s[(（]/);
   if (i >= 3 && name.length - i > 6){
-    return "<span class=\"hb-title\">"+esc(name.slice(0, i))+"</span><span class=\"hb-detail\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" title=\""+tx("누르면 펼치거나 접습니다")+"\">"+esc(name.slice(i+1))+"</span>";
+    return "<span class=\"hb-title\">"+esc(name.slice(0, i))+tag+"</span><span class=\"hb-detail\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" title=\""+tx("누르면 펼치거나 접습니다")+"\">"+esc(name.slice(i+1))+"</span>";
   }
-  return '<span class="hb-title">'+esc(name)+'</span>';
+  return '<span class="hb-title">'+esc(name)+tag+'</span>';
 }
 function hbTopHtml(h, day){
   const t = today(), days = hbDays();
   const st = streaks(h), n30 = days.filter(d=>h.log[d]).length, on = !!h.log[day];
   const act = days.filter(d=>!hbOff(h, d)).length;
-  return "<button class=\""+"hb-chk"+(on?" on":"")+(!on && hbPausedOn(h, day) ? " paused" : "")+"\" data-act=\"tick\" aria-pressed=\""+on+"\" aria-label=\""+esc(h.name)+" — "+shortDate(day)+" "+(on?tx("체크됨"):tx("체크 안 됨"))+"\" title=\""+(on?tx("체크 풀기"):tx("체크"))+"\">✓</button><span class=\"n\">"+hbNameHtml(h.name)+"</span><span class=\"streak\">"+(act < 30 ? tx("쉰 날 빼고 {a}일 중",{a:act}) : tx("30일 중"))+" <b>"+n30+"</b>"+tx("일{opt} · 최장 {best}일",{n:n30,opt:(st.cur>1 ? " "+tx("· 연속 {cur}일",{cur:st.cur}) : ''),best:st.best})+"</span><button class=\"icon-btn hb-more\" data-act=\"hbmenu\" title=\""+tx("습관 메뉴")+"\" aria-haspopup=\"true\" aria-expanded=\""+(hbMenuFor===h.id)+"\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">⋯</button>";
+  const wd = hbWeekdays(h, day);
+  const rest = !on && !hbPausedOn(h, day) && hbRestDay(h, day);
+  const lead = wd !== HB_WD_ALL ? blkDaysText(wd.split("").map(Number))+" · "+tx("{a}일 중",{a:act})
+    : act < 30 ? tx("쉰 날 빼고 {a}일 중",{a:act}) : tx("30일 중");
+  return "<button class=\""+"hb-chk"+(on?" on":"")+(hbOff(h, day) ? " paused" : "")+"\" data-act=\"tick\" aria-pressed=\""+on+"\" aria-label=\""+esc(h.name)+" — "+shortDate(day)+" "+(on?tx("체크됨"):tx("체크 안 됨"))+"\" title=\""+(on?tx("체크 풀기"):tx("체크"))+"\">✓</button><span class=\"n\">"+hbNameHtml(h.name, rest ? "<span class=\"hb-rest\">"+tx("쉬는 요일")+"</span>" : "")+"</span><span class=\"streak\">"+lead+" <b>"+n30+"</b>"+tx("일{opt} · 최장 {best}일",{n:n30,opt:(st.cur>1 ? " "+tx("· 연속 {cur}일",{cur:st.cur}) : ''),best:st.best})+"</span><button class=\"icon-btn hb-more\" data-act=\"hbmenu\" title=\""+tx("습관 메뉴")+"\" aria-haspopup=\"true\" aria-expanded=\""+(hbMenuFor===h.id)+"\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">⋯</button>";
 }
 /* 습관 설명(긴 부분)을 눌러 펼치기·접기 */
 function hbToggleDetail(e){
@@ -5246,9 +5281,9 @@ function hbGrassHtml(h, day){
   const t = today();
   return hbDays().map(d=>{
     const note = hbNote(d, h.id);
-    const off = hbOff(h, d);
-    return '<button class="gd'+(h.log[d]?" on":"")+(off?" off":"")+(d===t?" today":"")+'" data-d="'+d+
-      '" title="'+d+(off ? " · "+tx("쉼") : "")+(note ? " · "+esc(note) : "")+'" aria-label="'+d+(h.log[d]?" "+tx("체크됨"):"")+(off?" "+tx("쉼"):"")+(note ? ", "+esc(note) : "")+'"></button>';
+    const off = hbOff(h, d), rest = off && !hbPausedOn(h, d), offT = rest ? tx("쉬는 요일") : tx("쉼");
+    return '<button class="gd'+(h.log[d]?" on":"")+(rest?" rest":off?" off":"")+(d===t?" today":"")+'" data-d="'+d+
+      '" title="'+d+(off ? " · "+offT : "")+(note ? " · "+esc(note) : "")+'" aria-label="'+d+(h.log[d]?" "+tx("체크됨"):"")+(off?" "+offT:"")+(note ? ", "+esc(note) : "")+'"></button>';
   }).join("");
 }
 function woSummary(day){
@@ -5307,7 +5342,7 @@ function renderHabits(){
     el.innerHTML = S.habits.map(h=>
       '<div class="habit" data-id="'+esc(h.id)+'">'+
         '<div class="habit-top">'+hbTopHtml(h, day)+'</div>'+
-        (hbMenuFor === h.id ? (hbPauseFormFor === h.id ? hbPauseFormHtml(h) : hbMenuHtml(h)) : '')+
+        (hbMenuFor === h.id ? (hbPauseFormFor === h.id ? hbPauseFormHtml(h) : hbDaysFormFor === h.id ? hbDaysFormHtml(h) : hbMenuHtml(h)) : '')+
         hbPauseLineHtml(h)+
         '<div class="hb-line">'+hbLineHtml(h, day)+'</div>'+
         '<div class="grass">'+hbGrassHtml(h, day)+'</div></div>').join("");
@@ -5340,11 +5375,28 @@ document.getElementById("habitList").addEventListener("click", async e=>{
   if (e.target.closest("#woPanel")) return;          /* 운동 패널 안의 클릭은 운동 쪽이 처리 */
   const h = S.habits.find(x=>x.id===box.dataset.id); if(!h) return;
   const act = (e.target.closest("[data-act]") || {}).dataset ? e.target.closest("[data-act]").dataset.act : null;
-  if (act === "hbmenu"){ hbMenuFor = hbMenuFor === h.id ? null : h.id; hbPauseFormFor = null; renderHabits(); renderWorkout();
+  if (act === "hbmenu"){ hbMenuFor = hbMenuFor === h.id ? null : h.id; hbPauseFormFor = hbDaysFormFor = null; renderHabits(); renderWorkout();
     const f = document.querySelector('#habitList .habit[data-id="'+h.id+'"] .hb-menu button'); if (f) f.focus(); return; }
   if (act === "pause"){ hbPauseFormFor = h.id; renderHabits(); renderWorkout();
     const f = document.querySelector('#habitList .habit[data-id="'+h.id+'"] .hb-ps'); if (f) f.focus(); return; }
-  if (act === "pausecancel"){ hbPauseFormFor = null; hbMenuFor = null; renderHabits(); renderWorkout(); return; }
+  if (act === "pausecancel"){ hbPauseFormFor = hbDaysFormFor = null; hbMenuFor = null; renderHabits(); renderWorkout(); return; }
+  if (act === "days"){ hbDaysFormFor = h.id; renderHabits(); renderWorkout();
+    const f = document.querySelector('#habitList .habit[data-id="'+h.id+'"] .hb-wd button'); if (f) f.focus(); return; }
+  if (act === "daypick"){
+    const b = e.target.closest("[data-act]"); b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); return;
+  }
+  if (act === "dayscope"){
+    const b = e.target.closest("[data-act]");
+    b.parentNode.querySelectorAll("button").forEach(x=>{ x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }); return;
+  }
+  if (act === "daysgo"){
+    const days = Array.from(box.querySelectorAll('.hb-wd [aria-pressed="true"]')).map(b=>b.dataset.d).sort().join("");
+    if (!days){ toast(tx("요일을 하나 이상 골라 주세요.")); return; }
+    hbSetWeekdays(h, days, box.querySelector('[data-act="dayscope"].on').dataset.v === "today");
+    hbDaysFormFor = null; hbMenuFor = null;
+    save(); renderHabits(); renderWorkout(); hbAfterChange();
+    toast(days === HB_WD_ALL ? tx("'{name}'을 매일 셉니다.",{name:h.name}) : tx("'{name}'을 {days}만 셉니다.",{name:h.name,days:blkDaysText(days.split("").map(Number))})); return;
+  }
   if (act === "pausego"){
     const s = box.querySelector(".hb-ps").value, e2 = box.querySelector(".hb-pe").value || "";
     if (!/^\d{4}-\d\d-\d\d$/.test(s)){ toast(tx("시작 날짜를 골라 주세요.")); return; }

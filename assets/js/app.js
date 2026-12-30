@@ -878,8 +878,9 @@ function dayStats(date){
   const min = S.sessions.filter(s=>s.date===date).reduce((a,s)=>a+s.minutes,0);
   const doneToday = S.todos.filter(td=>td.done && td.doneAt===date).length +
     vaultTasks.filter(x=>x.status==="done" && x.doneOn===date).length;
-  const habitTotal = S.habits.filter(h=>!hbOff(h, date)).length;
-  const habitDone = S.habits.filter(h=>h.log && h.log[date]).length;
+  const hbs = S.habits.filter(h=>!hbArchivedOn(h, date));
+  const habitTotal = hbs.filter(h=>!hbOff(h, date)).length;
+  const habitDone = hbs.filter(h=>h.log && h.log[date]).length;
   return { min, doneToday, habitTotal, habitDone };
 }
 /* ══ 오늘의 10분 칸 (머리말) ═════════════════════════════
@@ -1887,13 +1888,13 @@ function dilRow(label, cur, prev, detail){
 function renderGoalDiligence(){
   const el = document.getElementById("goalDiligence");
   if (!el) return;
-  const hasHabit = S.habits.length > 0, hasSleep = Object.keys(S.sleep||{}).length > 0;
+  const h = dilHabit(1), hp = dilHabit(1 + DIL_DAYS), live = S.habits.filter(x=>!hbArchivedOn(x, today()));
+  const hasHabit = live.length > 0 || !!h, hasSleep = Object.keys(S.sleep||{}).length > 0;
   el.hidden = !(hasHabit || hasSleep);
   if (el.hidden) return;
-  const h = dilHabit(1), hp = dilHabit(1 + DIL_DAYS);
   const s = dilSleep(0), sp = dilSleep(DIL_DAYS);
   let best = 0;
-  S.habits.forEach(x=>{ const st = streaks(x); if (st.cur > best) best = st.cur; });
+  live.forEach(x=>{ const st = streaks(x); if (st.cur > best) best = st.cur; });
   el.innerHTML = "<div class=\"gt-h\">"+tx("성실성")+" <span class=\"mini\">"+tx("최근 {DIL_DAYS}일 · 확률에 직접 더하지 않는 전제 지표 · 80% 이상 좋음, 60% 미만 주의",{DIL_DAYS:DIL_DAYS})+"</span></div>"+(hasHabit ? dilRow(tx("습관 달성률"), h, hp, h ? tx("{hits}/{slots}칸 · 지금 가장 긴 연속 {best}일",{hits:h.hits,slots:h.slots,best:best}) : "") : "")+(hasSleep ? dilRow(tx("수면 목표 달성"), s, sp, s ? tx("목표 {v}시간 이상 {ok}일 / 기록 {rec}일",{v:(S.settings.sleepGoal||7),ok:s.ok,rec:s.rec}) : "") : "");
   applySizes(el);
 }
@@ -5149,7 +5150,7 @@ document.getElementById("dayRefresh").addEventListener("click", ()=>{ fetchRouti
 setInterval(()=>{ if (document.visibilityState === "visible") { try{ renderDay(); }catch(e){} } }, 60000);
 
 /* ══ 습관 기록 ════════════════════════════════════════
-   S.habits = [{id,name,log}] (+ 선택 칸 pause·weekdays) — 기본 형식은 그대로(목표 카드 성실성·습관 정원이 같은 형식을 읽는다).
+   S.habits = [{id,name,log}] (+ 선택 칸 pause·weekdays·archive) — 기본 형식은 그대로(목표 카드 성실성·습관 정원이 같은 형식을 읽는다).
    S.habitNotes = { 날짜:{ 습관id:"한 것" } } — '한 것' 한 줄. 적으면 그날 체크된다.
    S.habitCfg = { sleepHabitId, bedTarget:"HH:MM" } — 수면 기록으로 자동 체크할 습관.
    세트 입력을 붙일 습관은 운동 기록의 S.workout.habitId를 그대로 쓴다.
@@ -5159,10 +5160,20 @@ function hbCfg(){ S.habitCfg = S.habitCfg || {}; return S.habitCfg; }
 /* 잠시 쉬기(2026-12-18~) — h.pause = { 시작일:"끝일" } ("" = 끝 날짜 없음, '다시 시작'을 누를 때까지).
    시작일을 키로 둔 객체라 두 기기 합치기(syncMerge)가 기간별로 합친다. 예전 버전은 모르는 칸이라 그대로 둔다.
    쉬는 날 중 체크하지 않은 날은 놓친 날로 세지 않는다(연속·30일·달성률·배지 모두). 체크한 날은 그대로 센다. */
-function hbPausedOn(h, d){
-  const p = h.pause; if (!p) return false;
+function hbInSpan(p, d){
+  if (!p) return false;
   for (const s in p){ if (s <= d && (!p[s] || d <= p[s])) return true; }
   return false;
+}
+function hbPausedOn(h, d){ return hbInSpan(h.pause, d); }
+/* 보관(2026-12-30~) — 더는 기록하지 않는 습관. h.archive = { 보관일:"끝일" } ("" = 지금 보관 중), 쉬기와 같은 꼴이라 합치기도 같다.
+   보관한 날부터 목록·오늘 개수·배지·달성률·수면 자동 체크에서 빠지고, 그 전 기록과 계산은 그대로다.
+   지난 날짜를 고르면 그날 하던 습관으로 다시 보인다. 세트 입력·수면 연결은 풀지 않고 두어 복원하면 이어진다. */
+function hbArchivedOn(h, d){ return hbInSpan(h.archive, d); }
+/* 지금 보관 중이면 보관을 시작한 날, 아니면 "" */
+function hbArcSince(h){
+  const t = today();
+  return Object.keys(h.archive||{}).filter(s=>s <= t && (!h.archive[s] || t <= h.archive[s])).sort()[0] || "";
 }
 /* 하는 요일(2026-12-25~) — h.weekdays = { 적용 시작일:"136" } (0=일 … 6=토). 그 날짜부터 다음 시작일 전까지 그 요일만 센다.
    HB_WD_START는 '처음부터'. 이 칸이 없거나 첫 시작일보다 앞이면 매일이다. 시작일을 키로 두어 요일을 바꿔도
@@ -5183,8 +5194,8 @@ function hbSetWeekdays(h, days, fromToday){
   Object.keys(w).sort().forEach(k=>{ if (w[k] !== last){ out[k] = w[k]; last = w[k]; } });
   if (Object.keys(out).length) h.weekdays = out; else delete h.weekdays;
 }
-/* 세지 않는 날 = 쉬는 기간이나 쉬는 요일이고 체크도 없는 날 */
-function hbOff(h, d){ return !(h.log && h.log[d]) && (hbPausedOn(h, d) || hbRestDay(h, d)); }
+/* 세지 않는 날 = 보관·쉬는 기간이나 쉬는 요일이고 체크도 없는 날 */
+function hbOff(h, d){ return !(h.log && h.log[d]) && (hbArchivedOn(h, d) || hbPausedOn(h, d) || hbRestDay(h, d)); }
 /* 지금 쉬는 중이거나 앞으로 쉴 기간 하나 — [시작, 끝] 또는 null */
 function hbPauseCur(h){
   const p = h.pause || {}, t = today();
@@ -5194,15 +5205,26 @@ function hbPauseCur(h){
   return k ? [k, p[k]] : null;
 }
 /* 겹치거나 맞붙은 기간을 하나로 — 지난 날짜부터 쉬기를 넣었을 때 */
-function hbPauseNorm(h){
-  const p = h.pause || {}, list = Object.keys(p).sort().map(s=>[s, p[s]]), out = [];
+function hbPauseNorm(h, key){
+  key = key || "pause";
+  const p = h[key] || {}, list = Object.keys(p).sort().map(s=>[s, p[s]]), out = [];
   list.forEach(([s, e])=>{
     const last = out[out.length-1];
     if (last && (!last[1] || addDays(last[1], 1) >= s)){ if (last[1] && (!e || e > last[1])) last[1] = e; }
     else out.push([s, e]);
   });
-  if (!out.length){ delete h.pause; return; }
-  h.pause = {}; out.forEach(([s, e])=>{ h.pause[s] = e; });
+  if (!out.length){ delete h[key]; return; }
+  h[key] = {}; out.forEach(([s, e])=>{ h[key][s] = e; });
+}
+/* 오늘이나 앞으로 걸친 기간을 모두 닫는다(다른 기기와 합쳐 기간이 둘일 수도 있다).
+   아직 시작 전이거나 오늘 시작이면 없애고, 이미 시작했으면 어제까지로 — 오늘부터 다시 센다 */
+function hbSpanClose(h, key){
+  const t = today();
+  Object.keys(h[key]||{}).forEach(k=>{
+    const e = h[key][k]; if (e && e < t) return;
+    if (k >= t) delete h[key][k]; else h[key][k] = addDays(t, -1);
+  });
+  hbPauseNorm(h, key);
 }
 let hbPauseFormFor = null;
 function hbPauseFormHtml(h){
@@ -5251,7 +5273,7 @@ function hbMenuHtml(h){
   const woOther = W.habitId && W.habitId !== h.id && S.habits.find(x=>x.id === W.habitId);
   const slOther = c.sleepHabitId && c.sleepHabitId !== h.id && S.habits.find(x=>x.id === c.sleepHabitId);
   const b = (act, label, title)=>'<button class="ghost sm" data-act="'+act+'"'+(title ? ' title="'+esc(title)+'"' : '')+'>'+label+'</button>';
-  return "<div class=\"hb-menu\" role=\"group\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">"+(k === "wo" ? b("wooff", tx("세트 입력 떼기")) : b("woon", tx("세트 입력 붙이기"), woOther ? tx("'{name}'에서 옮겨 옵니다",{name:woOther.name}) : tx("운동처럼 세트를 적는 습관")))+(k === "sleep" ? b("sleepoff", tx("수면 자동 체크 끄기")) : b("sleepon", tx("수면으로 자동 체크"), slOther ? tx("'{name}'에서 옮겨 옵니다",{name:slOther.name}) : tx("목표 시각 전에 자면 체크")))+b("days", tx("하는 요일"), tx("월·수·토처럼 정한 요일만 세기"))+(hbPauseCur(h) ? "" : b("pause", tx("잠시 쉬기"), tx("시험·여행 기간 — 놓친 날로 세지 않음")))+b("rename", tx("이름 바꾸기"))+"<button class=\"ghost sm danger\" data-act=\"delhabit\">"+tx("삭제")+"</button></div>";
+  return "<div class=\"hb-menu\" role=\"group\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">"+(k === "wo" ? b("wooff", tx("세트 입력 떼기")) : b("woon", tx("세트 입력 붙이기"), woOther ? tx("'{name}'에서 옮겨 옵니다",{name:woOther.name}) : tx("운동처럼 세트를 적는 습관")))+(k === "sleep" ? b("sleepoff", tx("수면 자동 체크 끄기")) : b("sleepon", tx("수면으로 자동 체크"), slOther ? tx("'{name}'에서 옮겨 옵니다",{name:slOther.name}) : tx("목표 시각 전에 자면 체크")))+b("days", tx("하는 요일"), tx("월·수·토처럼 정한 요일만 세기"))+(hbPauseCur(h) ? "" : b("pause", tx("잠시 쉬기"), tx("시험·여행 기간 — 놓친 날로 세지 않음")))+b("rename", tx("이름 바꾸기"))+b("archive", tx("보관"), tx("더는 기록하지 않는 습관 — 지난 기록은 남습니다"))+"<button class=\"ghost sm danger\" data-act=\"delhabit\">"+tx("삭제")+"</button></div>";
 }
 function hbDays(){ const t = today(), days = []; for (let i=29;i>=0;i--) days.push(addDays(t,-i)); return days; }
 /* 습관 이름이 길면 제목 + 설명으로 나눠 보여 준다 — 첫 괄호 앞까지가 제목, 나머지는 작은 설명.
@@ -5269,10 +5291,10 @@ function hbTopHtml(h, day){
   const st = streaks(h), n30 = days.filter(d=>h.log[d]).length, on = !!h.log[day];
   const act = days.filter(d=>!hbOff(h, d)).length;
   const wd = hbWeekdays(h, day);
-  const rest = !on && !hbPausedOn(h, day) && hbRestDay(h, day);
+  const rest = !on && !hbArchivedOn(h, day) && !hbPausedOn(h, day) && hbRestDay(h, day);
   const lead = wd !== HB_WD_ALL ? blkDaysText(wd.split("").map(Number))+" · "+tx("{a}일 중",{a:act})
     : act < 30 ? tx("쉰 날 빼고 {a}일 중",{a:act}) : tx("30일 중");
-  return "<button class=\""+"hb-chk"+(on?" on":"")+(hbOff(h, day) ? " paused" : "")+"\" data-act=\"tick\" aria-pressed=\""+on+"\" aria-label=\""+esc(h.name)+" — "+shortDate(day)+" "+(on?tx("체크됨"):tx("체크 안 됨"))+"\" title=\""+(on?tx("체크 풀기"):tx("체크"))+"\">✓</button><span class=\"n\">"+hbNameHtml(h.name, rest ? "<span class=\"hb-rest\">"+tx("쉬는 요일")+"</span>" : "")+"</span><span class=\"streak\">"+lead+" <b>"+n30+"</b>"+tx("일{opt} · 최장 {best}일",{n:n30,opt:(st.cur>1 ? " "+tx("· 연속 {cur}일",{cur:st.cur}) : ''),best:st.best})+"</span><button class=\"icon-btn hb-more\" data-act=\"hbmenu\" title=\""+tx("습관 메뉴")+"\" aria-haspopup=\"true\" aria-expanded=\""+(hbMenuFor===h.id)+"\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">⋯</button>";
+  return "<button class=\""+"hb-chk"+(on?" on":"")+(hbOff(h, day) ? " paused" : "")+"\" data-act=\"tick\" aria-pressed=\""+on+"\" aria-label=\""+esc(h.name)+" — "+shortDate(day)+" "+(on?tx("체크됨"):tx("체크 안 됨"))+"\" title=\""+(on?tx("체크 풀기"):tx("체크"))+"\">✓</button><span class=\"n\">"+hbNameHtml(h.name, rest ? "<span class=\"hb-rest\">"+tx("쉬는 요일")+"</span>" : "")+"</span><span class=\"streak\">"+lead+" <b>"+n30+"</b>"+tx("일{opt} · 최장 {best}일",{n:n30,opt:(st.cur>1 ? " "+tx("· 연속 {cur}일",{cur:st.cur}) : ''),best:st.best})+"</span>"+(hbArcSince(h) ? "" : "<button class=\"icon-btn hb-more\" data-act=\"hbmenu\" title=\""+tx("습관 메뉴")+"\" aria-haspopup=\"true\" aria-expanded=\""+(hbMenuFor===h.id)+"\" aria-label=\""+tx("{name} 메뉴",{name:esc(h.name)})+"\">⋯</button>");
 }
 /* 습관 설명(긴 부분)을 눌러 펼치기·접기 */
 function hbToggleDetail(e){
@@ -5287,7 +5309,7 @@ function hbGrassHtml(h, day){
   const t = today();
   return hbDays().map(d=>{
     const note = hbNote(d, h.id);
-    const off = hbOff(h, d), rest = off && !hbPausedOn(h, d), offT = rest ? tx("쉬는 요일") : tx("쉼");
+    const off = hbOff(h, d), arc = off && hbArchivedOn(h, d), rest = off && !arc && !hbPausedOn(h, d), offT = arc ? tx("보관 중") : rest ? tx("쉬는 요일") : tx("쉼");
     return '<button class="gd'+(h.log[d]?" on":"")+(rest?" rest":off?" off":"")+(d===t?" today":"")+'" data-d="'+d+
       '" title="'+d+(off ? " · "+offT : "")+(note ? " · "+esc(note) : "")+'" aria-label="'+d+(h.log[d]?" "+tx("체크됨"):"")+(off?" "+offT:"")+(note ? ", "+esc(note) : "")+'"></button>';
   }).join("");
@@ -5318,7 +5340,7 @@ function hbPlacePanel(){
   const row = W.habitId && document.querySelector('#habitList .habit[data-id="'+W.habitId+'"]');
   panel.classList.remove("wo-orphan");
   if (row && woOpen){ row.insertBefore(panel, row.querySelector(".grass")); }
-  else if (W.habitId && !row && W.exercises.length){
+  else if (W.habitId && !S.habits.some(h=>h.id === W.habitId) && W.exercises.length){
     /* 붙여 둔 습관을 지웠을 때만 — 기록이 사라져 보이지 않게 목록 맨 위에 '붙은 습관 없음'으로 둔다.
        '붙이지 않음'을 고른 것(habitId 빈 값)이면 숨긴다. 예전에는 둘 다 목록 아래에 두어
        방금 추가한 마지막 습관에 붙은 것처럼 보였다(2026-11-08) */
@@ -5327,9 +5349,9 @@ function hbPlacePanel(){
     list.insertBefore(panel, list.firstChild);
   } else hold.appendChild(panel);
 }
-/* 오늘 n/m — 그날 쉬는 습관은 m에서 뺀다 */
+/* 오늘 n/m — 그날 쉬거나 보관한 습관은 m에서 뺀다 */
 function hbCountText(day){
-  const act = S.habits.filter(h=>!hbOff(h, day));
+  const act = S.habits.filter(h=>!hbArchivedOn(h, day) && !hbOff(h, day));
   return act.filter(h=>h.log[day]).length+"/"+act.length;
 }
 function renderHabits(){
@@ -5341,23 +5363,105 @@ function renderHabits(){
   const panel = document.getElementById("woPanel");
   if (panel) document.getElementById("woHold").appendChild(panel);
   document.getElementById("habitCount").textContent = S.habits.length ? hbCountText(day) : "0";
-  if(!S.habits.length){
+  const vis = S.habits.filter(h=>!hbArchivedOn(h, day));
+  if (S.habits.length && !vis.length){
+    el.innerHTML = "<div class=\"empty\">"+tx("지금 기록하는 습관이 없습니다. '+ 습관'으로 추가하거나 아래 '보관한 습관'에서 복원하세요.")+"</div>";
+  } else if(!S.habits.length){
     el.innerHTML = "<div class=\"empty\">"+tx("아래 '습관 관리'에서 기록할 습관을 추가해 보세요. 최근 30일이 한눈에 보입니다.")+"</div>";
     hbAddShow(true);
   } else {
-    el.innerHTML = S.habits.map(h=>
+    el.innerHTML = vis.map(h=>
       '<div class="habit" data-id="'+esc(h.id)+'">'+
         '<div class="habit-top">'+hbTopHtml(h, day)+'</div>'+
         (hbMenuFor === h.id ? (hbPauseFormFor === h.id ? hbPauseFormHtml(h) : hbDaysFormFor === h.id ? hbDaysFormHtml(h) : hbMenuHtml(h)) : '')+
-        hbPauseLineHtml(h)+
+        (hbArcSince(h) ? hbArcLineHtml(h) : hbPauseLineHtml(h))+
         '<div class="hb-line">'+hbLineHtml(h, day)+'</div>'+
         '<div class="grass">'+hbGrassHtml(h, day)+'</div></div>').join("");
   }
   hbPlacePanel();
+  renderHbArchive();
   const c = hbCfg();
   const bt = document.getElementById("hbBedTarget");
   if (document.activeElement !== bt) bt.value = c.bedTarget || "";
 }
+/* 지난 날짜를 골라 보는 동안, 그날엔 하던 습관이지만 지금은 보관 중이라는 표시 */
+function hbArcLineHtml(h){
+  return "<div class=\"hb-pause\"><span class=\"hb-ptag\">"+tx("{d}부터 보관 중",{d:shortDate(hbArcSince(h))})+"</span><button class=\"ghost sm\" data-act=\"unarchive\">"+tx("복원")+"</button></div>";
+}
+/* 카드 아래 접힌 '보관한 습관' — 처음 체크한 날부터 끝까지의 요약과 달마다 한 줄 기록(보기만) */
+let hbArcOpen = null;
+function hbHistory(h){
+  const ds = Object.keys(h.log||{}).filter(d=>h.log[d]).sort(), first = ds[0], last = ds[ds.length-1];
+  let run = 0, best = 0;
+  if (first) for (let d = first; d <= last; d = addDays(d, 1)){
+    if (h.log[d]){ run++; best = Math.max(best, run); } else if (!hbOff(h, d)) run = 0;
+  }
+  return { first, last, n:ds.length, best, months:Array.from(new Set(ds.map(d=>d.slice(0, 7)))).reverse() };
+}
+function hbHistoryHtml(h, H){
+  const rows = H.months.map(m=>{
+    const [y, mo] = m.split("-").map(Number), len = new Date(y, mo, 0).getDate();
+    let n = 0, cells = "";
+    for (let i = 1; i <= len; i++){
+      const d = m+"-"+String(i).padStart(2, "0"), on = !!h.log[d]; if (on) n++;
+      const off = d < H.first || d > H.last || hbOff(h, d);
+      cells += "<i class=\""+(on ? "on" : off ? "off" : "")+"\" title=\""+d+"\"></i>";
+    }
+    const cnt = tx("{n}일",{n:n});
+    return "<div class=\"hb-mrow\"><span class=\"mini\">"+y+"."+mo+"</span><span class=\"hb-mgrid\" aria-hidden=\"true\">"+cells+"</span><span class=\"mini ta-r\">"+cnt+"</span></div>";
+  }).join("");
+  const N = hbNotes(), notes = Object.keys(N).filter(d=>N[d] && N[d][h.id]).sort().reverse();
+  return "<div class=\"hb-hist\">"+rows+(notes.length ? "<div class=\"mini hb-hn\">"+tx("한 것")+"</div><ul>"+notes.map(d=>"<li><span class=\"mini\">"+d+"</span> "+esc(N[d][h.id])+"</li>").join("")+"</ul>" : "")+"</div>";
+}
+function renderHbArchive(){
+  const box = document.getElementById("hbArchive"), list = S.habits.filter(hbArcSince);
+  box.hidden = !list.length;
+  document.getElementById("hbArcCount").textContent = list.length;
+  document.getElementById("hbArcList").innerHTML = list.sort((a,b)=>hbArcSince(a) < hbArcSince(b) ? 1 : -1).map(h=>{
+    const H = hbHistory(h), open = hbArcOpen === h.id, nm = esc(h.name);
+    return "<div class=\"hb-arc\" data-id=\""+esc(h.id)+"\"><div class=\"hb-title\">"+nm+"</div><div class=\"mini\">"+
+      (H.n ? tx("체크 {n}일 · 최장 {best}일",{n:H.n,best:H.best}) : tx("체크한 날 없음"))+"<br>"+(H.n ? H.first+" ~ "+H.last+" · " : "")+tx("{d}부터 보관",{d:shortDate(hbArcSince(h))})+"</div>"+
+      "<div class=\"hb-pbtns\">"+(H.n ? "<button class=\"ghost sm\" data-act=\"hist\" aria-expanded=\""+open+"\" aria-label=\""+tx("{name} 기록 보기",{name:nm})+"\">"+(open ? tx("기록 접기") : tx("기록 보기"))+"</button>" : "")+
+      "<button class=\"ghost sm\" data-act=\"unarchive\" aria-label=\""+tx("{name} 복원",{name:nm})+"\">"+tx("복원")+"</button>"+
+      "<button class=\"ghost sm danger\" data-act=\"delhabit\" aria-label=\""+tx("{name} 삭제",{name:nm})+"\">"+tx("삭제")+"</button></div>"+
+      (open ? hbHistoryHtml(h, H) : "")+"</div>";
+  }).join("");
+}
+function hbArchive(h){
+  h.archive = h.archive || {}; h.archive[today()] = ""; hbPauseNorm(h, "archive");
+  hbMenuFor = hbPauseFormFor = hbDaysFormFor = null;
+  save(); renderHabits(); renderWorkout(); hbAfterChange();
+  document.querySelector("#hbArchive summary").focus({ preventScroll:true });
+  toast(tx("'{name}'을 보관했습니다. 지난 기록은 카드 아래 '보관한 습관'에 있습니다.",{name:h.name}));
+}
+function hbUnarchive(h){
+  hbSpanClose(h, "archive");
+  if (hbArcOpen === h.id) hbArcOpen = null;
+  save(); renderHabits(); renderWorkout(); hbAfterChange();
+  const f = document.querySelector('#habitList .habit[data-id="'+h.id+'"] .hb-more'); if (f) f.focus({ preventScroll:true });
+  toast(tx("'{name}'을 복원했습니다. 오늘부터 다시 셉니다.",{name:h.name}));
+}
+async function hbDelete(h){
+  const W = woState(), c = hbCfg();
+  const extra = W.habitId === h.id ? " "+tx("세트 입력 연결도 풀립니다(세트 기록은 남습니다).") : c.sleepHabitId === h.id ? " "+tx("수면 자동 체크 연결도 풀립니다.") : "";
+  if (!(await confirmDialog(tx("'{name}' 습관과 그동안의 기록을 모두 삭제할까요?{extra}",{name:h.name,extra:extra})))) return;
+  S.habits = S.habits.filter(x=>x.id!==h.id);
+  Object.keys(hbNotes()).forEach(d=>hbSetNote(d, h.id, ""));
+  if (W.habitId === h.id) W.habitId = "";
+  if (c.sleepHabitId === h.id) c.sleepHabitId = "";
+  hbMenuFor = null;
+  save(); renderAll();
+}
+document.getElementById("hbArcList").addEventListener("click", e=>{
+  const b = e.target.closest("[data-act]"), box = e.target.closest(".hb-arc"); if (!b || !box) return;
+  const h = S.habits.find(x=>x.id === box.dataset.id); if (!h) return;
+  if (b.dataset.act === "unarchive") hbUnarchive(h);
+  else if (b.dataset.act === "delhabit") hbDelete(h);
+  else if (b.dataset.act === "hist"){
+    hbArcOpen = hbArcOpen === h.id ? null : h.id; renderHbArchive();
+    const f = document.querySelector('#hbArcList .hb-arc[data-id="'+h.id+'"] [data-act="hist"]'); if (f) f.focus();
+  }
+});
 /* 한 습관 행의 체크·잔디만 다시 칠한다 — '한 것' 입력칸은 건드리지 않아 다른 칸의 포커스가 살아 있다 */
 function hbRefreshRow(h){
   const row = document.querySelector('#habitList .habit[data-id="'+h.id+'"]'); if (!row) return;
@@ -5415,27 +5519,13 @@ document.getElementById("habitList").addEventListener("click", async e=>{
   if (act === "resume"){
     const c = hbPauseCur(h); if (!c) return;
     const t = today(), [s] = c;
-    /* 오늘이나 앞으로 걸친 기간을 모두 닫는다(다른 기기와 합쳐 기간이 둘일 수도 있다).
-       아직 시작 전이거나 오늘 시작이면 없애고, 이미 시작했으면 어제까지 쉰 것으로 — 오늘부터 다시 센다 */
-    Object.keys(h.pause).forEach(k=>{
-      const e = h.pause[k]; if (e && e < t) return;
-      if (k >= t) delete h.pause[k]; else h.pause[k] = addDays(t, -1);
-    });
-    hbPauseNorm(h);
+    hbSpanClose(h, "pause");
     save(); renderHabits(); renderWorkout(); hbAfterChange();
     toast(s > t ? tx("쉬기 예정을 취소했습니다.") : tx("'{name}'을 오늘부터 다시 셉니다.",{name:h.name})); return;
   }
-  if (act === "delhabit"){
-    const W = woState(), c = hbCfg();
-    const extra = W.habitId === h.id ? " "+tx("세트 입력 연결도 풀립니다(세트 기록은 남습니다).") : c.sleepHabitId === h.id ? " "+tx("수면 자동 체크 연결도 풀립니다.") : "";
-    if (!(await confirmDialog(tx("'{name}' 습관과 그동안의 기록을 모두 삭제할까요?{extra}",{name:h.name,extra:extra})))) return;
-    S.habits = S.habits.filter(x=>x.id!==h.id);
-    Object.keys(hbNotes()).forEach(d=>hbSetNote(d, h.id, ""));
-    if (W.habitId === h.id) W.habitId = "";
-    if (c.sleepHabitId === h.id) c.sleepHabitId = "";
-    hbMenuFor = null;
-    save(); renderAll(); return;
-  }
+  if (act === "archive"){ hbArchive(h); return; }
+  if (act === "unarchive"){ hbUnarchive(h); return; }
+  if (act === "delhabit"){ hbDelete(h); return; }
   if (act === "rename"){
     const v = await promptDialog(tx("새 이름"), { title:tx("습관 이름 바꾸기"), value:h.name, okLabel:tx("바꾸기") });
     if (v){ h.name = v; hbMenuFor = null; save(); renderAll(); toast(tx("이름을 바꿨습니다.")); }
@@ -5481,7 +5571,7 @@ document.getElementById("habitList").addEventListener("click", async e=>{
   let d = null;
   if (e.target.closest('[data-act="tick"]')) d = woDay || today();
   else { const cell = e.target.closest(".gd"); if (cell) d = cell.dataset.d; }
-  if (!d) return;
+  if (!d || (hbArcSince(h) && hbArchivedOn(h, d))) return;   /* 보관한 뒤의 칸은 체크하지 않는다 */
   if (h.log[d]) delete h.log[d]; else h.log[d] = true;
   hbAutoClear(h, d);
   save(); hbRefreshRow(h); hbAfterChange();
@@ -5515,7 +5605,7 @@ function hbSleepSync(dates, opts){
   const c = hbCfg(); if (!c.sleepHabitId || !/^\d\d:\d\d$/.test(c.bedTarget||"")) return out;
   const h = S.habits.find(x=>x.id === c.sleepHabitId); if (!h) return out;
   dates.forEach(X=>{
-    if (X > today()) return;
+    if (X > today() || hbArchivedOn(h, X)) return;
     const start = bedStartFor(addDays(X, 1));
     const tgtDay = c.bedTarget >= "12:00" ? X : addDays(X, 1);
     if (start && start <= new Date(tgtDay+"T"+c.bedTarget+":00")){
@@ -5638,7 +5728,7 @@ function woCleanDay(){
 }
 function woTickHabit(){
   const W = woState(); if (!W.habitId) return;
-  const h = S.habits.find(x=>x.id === W.habitId); if (!h) return;
+  const h = S.habits.find(x=>x.id === W.habitId); if (!h || hbArchivedOn(h, woDay)) return;
   if (!h.log[woDay]){ h.log[woDay] = true; toast(tx("습관 '{name}'도 체크했습니다.",{name:h.name})); }
   hbAutoClear(h, woDay);
 }
@@ -6074,7 +6164,8 @@ function insData(off){
   /* 습관 */
   /* 쉬는 날(습관 '잠시 쉬기', PR #56의 hbOff)은 분모에서 뺀다 — hbOff가 없는 버전에서는 모든 날을 센다 */
   const hbIsOff = (h,d)=>typeof hbOff === "function" && hbOff(h,d);
-  const habits = S.habits.map(h=>({ name:h.name, hits: days.map(d=>d>t ? null : hbIsOff(h,d) ? "off" : !!(h.log||{})[d]) }));
+  /* 그 주 내내 보관 중이던 습관은 줄을 만들지 않는다. 주 중에 보관했으면 그 전날까지만 센다 */
+  const habits = S.habits.filter(h=>!days.every(d=>hbArchivedOn(h, d) && !(h.log||{})[d])).map(h=>({ name:h.name, hits: days.map(d=>d>t ? null : hbIsOff(h,d) ? "off" : !!(h.log||{})[d]) }));
   const hbSlots = habits.reduce((a,h)=>a+h.hits.filter(v=>v===true || v===false).length,0), hbHits = habits.reduce((a,h)=>a+h.hits.filter(v=>v===true).length,0);
   const gm = past.filter(gmDone).length;
   return { ws, we, days, past, total, prev, trend, subj, heat, cols, peak, peakV, heatSum, afterNoon,

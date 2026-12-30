@@ -1949,6 +1949,27 @@ Object.assign(I18N_DICT.en, {
   "'{name}'을 {days}만 셉니다.": "{name} now counts only on {days}.",
   "습관마다 하는 날이 다르면 <b>⋯</b>의 <b>하는 요일</b>에서 고릅니다(예: 월·수·토). 고르지 않은 요일은 체크하지 않아도 연속·최장·달성률에서 놓친 날로 세지 않습니다.":
     "If a habit isn't for every day, choose its days under <b>⋯</b> → <b>Days of the week</b> (for example Mon, Wed, Sat). Leaving the other days unchecked doesn't count as a miss in your streak, best run or completion rate.",
+  /* 습관 보관 (2026-12-30) */
+  "보관": "Archive",
+  "더는 기록하지 않는 습관 — 지난 기록은 남습니다": "For habits you no longer track — past records are kept",
+  "보관 중": "archived",
+  "보관한 습관": "Archived habits",
+  "{d}부터 보관 중": "Archived since {d}",
+  "{d}부터 보관": "Archived {d}",
+  "{name} 복원": "Restore {name}",
+  "{name} 삭제": "Delete {name}",
+  "{name} 기록 보기": "Records for {name}",
+  "기록 보기": "View records",
+  "기록 접기": "Hide records",
+  "체크 {n}일 · 최장 {best}일": "{n} {n:day|days} checked · best {best}",
+  "{n}일": "{n}d",
+  "체크한 날 없음": "No days checked",
+  "한 것": "What you did",
+  "지금 기록하는 습관이 없습니다. '+ 습관'으로 추가하거나 아래 '보관한 습관'에서 복원하세요.": "No active habits. Add one with “+ Habit”, or restore one from “Archived habits” below.",
+  "'{name}'을 보관했습니다. 지난 기록은 카드 아래 '보관한 습관'에 있습니다.": "{name} archived. Its records are under “Archived habits” at the bottom of this card.",
+  "'{name}'을 복원했습니다. 오늘부터 다시 셉니다.": "{name} restored. It counts again from today.",
+  "더는 기록하지 않는 습관은 <b>⋯</b>의 <b>보관</b>을 누릅니다. 그날부터 목록과 달성률에서 빠지고, 지난 기록은 카드 아래 '보관한 습관'에 남아 언제든 복원할 수 있습니다. 잠깐 쉬는 것이면 <b>잠시 쉬기</b>를 쓰세요. <b>삭제</b>는 기록까지 지웁니다.":
+    "For a habit you no longer track, press <b>⋯</b> → <b>Archive</b>. It leaves the list and completion rates from that day, and its past records stay under “Archived habits” at the bottom of this card, where you can restore it any time. For a short break, use <b>Pause</b> instead. <b>Delete</b> removes the records too.",
   /* 주간 분석 (2026-12-18) */
   "주간 분석": "Weekly analysis",
   "이전 주": "Previous week",

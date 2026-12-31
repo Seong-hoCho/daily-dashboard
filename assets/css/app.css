@@ -515,7 +515,8 @@ li.vt [data-act="vcancel"]:hover{color:var(--signal,#C93A31)}
   --rule:#D6DCE7; --rule2:#E6EAF1; --accent:#2747B5; --accent-soft:#E3E8F9; --on-accent:#FFFFFF;
   --hl:#F7DC5A; --hl-soft:#FCF3C4; --hl-ink:#1A2238;
   --signal:#C93A31; --warn:#A35F17; --ok:#2C7D5B;
-  --m-todo:#2C7D5B; --m-ev:#2747B5; --m-dl:#C93A31; --m-rv:#A35F17; --m-jr:#6B4FB0;
+  /* 표시 색(--m-*)은 적록색맹 기준으로 서로 구분되게 고른 값 — 바꾸면 node tests/e2e/p3-mark-colors.js로 확인한다 */
+  --m-todo:#227A7E; --m-ev:#2747B5; --m-dl:#C93A31; --m-rv:#5B3403; --m-jr:#5D396D;
   --grid-line:rgba(39,71,181,.055);
   --shadow:0 1px 0 rgba(26,34,56,.03),0 8px 22px -14px rgba(26,34,56,.22);
   --r:10px; --r-lg:16px; --r-pill:9999px;
@@ -528,7 +529,7 @@ li.vt [data-act="vcancel"]:hover{color:var(--signal,#C93A31)}
   --rule:#2B3349; --rule2:#202739; --accent:#8EA6FF; --accent-soft:#232D4F; --on-accent:#10141F;
   --hl:#D9BC45; --hl-soft:#3A3421; --hl-ink:#10141F;
   --signal:#FF7B70; --warn:#E6A75C; --ok:#5CC495;
-  --m-todo:#5CC495; --m-ev:#8EA6FF; --m-dl:#FF7B70; --m-rv:#E6A75C; --m-jr:#B49CF0;
+  --m-todo:#54D9D3; --m-ev:#8EA6FF; --m-dl:#FF7B70; --m-rv:#FDBC07; --m-jr:#9A79AF;
   --grid-line:rgba(142,166,255,.045);
   --shadow:0 1px 0 rgba(0,0,0,.25),0 10px 24px -16px rgba(0,0,0,.6);
 }
@@ -538,7 +539,7 @@ li.vt [data-act="vcancel"]:hover{color:var(--signal,#C93A31)}
     --rule:#2B3349; --rule2:#202739; --accent:#8EA6FF; --accent-soft:#232D4F; --on-accent:#10141F;
     --hl:#D9BC45; --hl-soft:#3A3421; --hl-ink:#10141F;
     --signal:#FF7B70; --warn:#E6A75C; --ok:#5CC495;
-    --m-todo:#5CC495; --m-ev:#8EA6FF; --m-dl:#FF7B70; --m-rv:#E6A75C; --m-jr:#B49CF0;
+    --m-todo:#54D9D3; --m-ev:#8EA6FF; --m-dl:#FF7B70; --m-rv:#FDBC07; --m-jr:#9A79AF;
     --grid-line:rgba(142,166,255,.045);
     --shadow:0 1px 0 rgba(0,0,0,.25),0 10px 24px -16px rgba(0,0,0,.6);
   }

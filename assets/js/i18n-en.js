@@ -1182,8 +1182,8 @@ Object.assign(I18N_DICT.en, {
     "Exams · deadlines",
   "주간 리뷰":
     "Weekly review",
-  "이번 주 (일~토)":
-    "This week (Sun–Sat)",
+  "이번 주 (월~일)":
+    "This week (Mon–Sun)",
   "이번 주 공부시간":
     "Study time this week",
   "할 일 완료율 · 오늘까지":
@@ -1198,8 +1198,8 @@ Object.assign(I18N_DICT.en, {
     "Actual",
   "상한":
     "Cap",
-  "계획 대비 · 일요일~오늘":
-    "Against plan · Sunday to today",
+  "계획 대비 · 월요일~오늘":
+    "Against plan · Monday to today",
   "공부 시간":
     "Study time",
   "첫 기록 시각":

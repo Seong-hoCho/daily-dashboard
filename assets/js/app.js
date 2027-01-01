@@ -723,9 +723,14 @@ function hm(d){ return pad(d.getHours())+":"+pad(d.getMinutes()); }
 function today(){ return ymd(new Date()); }
 function addDays(str,n){ const d=new Date(str+"T00:00:00"); d.setDate(d.getDate()+n); return ymd(d); }
 function diffDays(a,b){ return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/86400000); }
-function weekStartOf(str){ const d=new Date(str+"T00:00:00"); d.setDate(d.getDate()-d.getDay()); return ymd(d); }
+/* 한 주는 월~일이다(1.19.2~) — 주간 리뷰·계획 대비·이번 주 공부 블록·주간 분석이 함께 쓴다. 주 단위로 저장하는 값은 없고
+   늘 날짜별 기록에서 다시 세므로 지난 주들도 월요일 기준으로 묶인다 */
+function weekStartOf(str){ const d=new Date(str+"T00:00:00"); d.setDate(d.getDate()-(d.getDay()+6)%7); return ymd(d); }
 function weekStart(){ return weekStartOf(today()); }
 function weekEnd(){ return addDays(weekStart(),6); }
+/* 할 일 카드의 '이번 주' 탭(할 일·볼트·일정)만 일~토다 — 월간 달력의 한 줄과 같다 */
+function todoWeekStart(){ const t=today(); return addDays(t,-new Date(t+"T00:00:00").getDay()); }
+function todoWeekEnd(){ return addDays(todoWeekStart(),6); }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 const DEL_X = String.fromCharCode(0xd7);  /* 삭제 버튼에 쓰는 × 기호 */
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -1357,7 +1362,7 @@ function vtInScope(x){
   if (!d) return false;
   const t = today();
   if (scope === "tomorrow") return d === addDays(t,1);
-  if (scope === "week") return d <= weekEnd();
+  if (scope === "week") return d <= todoWeekEnd();
   return d <= t;
 }
 
@@ -2571,7 +2576,7 @@ async function vaultDelete(li, opts){
 
 /* ══ 할 일 ══════════════════════════════════════════════ */
 function visibleTodos(){
-  const t = today(), tm = addDays(t,1), ws = weekStart(), we = weekEnd();
+  const t = today(), tm = addDays(t,1), ws = todoWeekStart(), we = todoWeekEnd();
   let list = S.todos.slice();
   if (scope==="today") list = list.filter(td=>td.due===t || (!td.due && !td.done));
   else if (scope==="nodate") list = list.filter(td=>!td.due);
@@ -4331,7 +4336,7 @@ function dayEventHtml(ev, d, ctx){
   return "<li class=\""+"db k-cal"+(past?" is-past":"")+(now?" is-now":"")+"\"><span class=\"db-ck none\" aria-hidden=\"true\"></span><div class=\"db-time\">"+dayClock(s)+"<small>–"+dayClock(e)+"</small></div><div class=\"db-main\"><div class=\"db-title\"><span class=\"db-subj sx-cal\">"+tx("캘린더")+"</span><span class=\"db-name\">"+esc(ev.title)+"</span>"+(now ? "<span class=\"db-tag now\">"+tx("지금")+"</span>" : '')+"</div></div></li>";
 }
 
-/* 이번 주(일~오늘) 공부 블록: 했음(직접·기록) / 계획 블록 · 감축 · 건너뜀 · 연기. 오늘 아직 안 끝난 블록은 세지 않는다 */
+/* 이번 주(월~오늘) 공부 블록: 했음(직접·기록) / 계획 블록 · 감축 · 건너뜀 · 연기. 오늘 아직 안 끝난 블록은 세지 않는다 */
 function dayWeekStats(){
   const t = today(), nowD = new Date(), now = nowD.getHours()*60 + nowD.getMinutes();
   let plan = 0, done = 0, min = 0, skip = 0, move = 0;
@@ -5959,7 +5964,7 @@ document.getElementById("nightBar").addEventListener("click", e=>{
 });
 
 /* ══ 주간 리뷰 ══════════════════════════════════════════ */
-/* 이번 주(일~토) 기준으로 통일한다. 계획 카드의 "이번 주"와 같은 구간이어야
+/* 이번 주(월~일) 기준으로 통일한다. 계획 카드의 "이번 주"와 같은 구간이어야
    두 숫자가 맞는다. 완료율처럼 미래 날짜가 분모에 들어가면 안 되는 항목은
    주 시작~오늘까지만 센다. */
 function renderWeek(){
@@ -6006,7 +6011,7 @@ function renderWeek(){
   renderWrapWeek(days);
   renderInsight();
 }
-/* 계획 대비(일요일~오늘) — 주간 틀의 공부 블록 목표(감축이면 감축 분, 건너뜀·옮겨 간 블록 제외, 옮겨 온 블록 포함)와
+/* 계획 대비(월요일~오늘) — 주간 틀의 공부 블록 목표(감축이면 감축 분, 건너뜀·옮겨 간 블록 제외, 옮겨 온 블록 포함)와
    실제 공부 기록, 그리고 그날 첫 기록 시각과 첫 공부 블록 시각. 오늘은 아직 남은 블록도 계획에 들어간다.
    05시 전 기록은 전날 밤의 연장으로 보고 24시를 더해 평균한다 */
 function pvMin(hhmm){ const p = String(hhmm||"").split(":"); if (p.length < 2) return null; let m = (+p[0])*60 + (+p[1]); if (m < 300) m += 1440; return m; }
@@ -6052,7 +6057,7 @@ function renderPlanVs(){
   if (noRec) sub += " "+tx("· 기록 없는 날 {noRec}",{noRec:noRec});
   document.getElementById("pvFirstSub").textContent = sub;
 }
-/* 이번 주(일~토) 갈무리 — 두 칸을 채운 날 수와, '남길 곳'을 고른 항목 */
+/* 이번 주(월~일) 갈무리 — 두 칸을 채운 날 수와, '남길 곳'을 고른 항목 */
 function renderWrapWeek(days){
   const nDone = days.filter(gmDone).length;
   document.getElementById("gmWeekN").textContent = nDone+"/7";
@@ -6083,7 +6088,7 @@ function renderCap(actualMin, ws, we){
 }
 
 /* ══ 주간 분석 ═══════════════════════════════════════════
-   한 주(일~토)의 공부 기록·수면·습관·할 일·하루 닫기를 이 기기에서 계산만 한다. 새로 저장하는 값은 없다
+   한 주(월~일)의 공부 기록·수면·습관·할 일·하루 닫기를 이 기기에서 계산만 한다. 새로 저장하는 값은 없다
    (그래서 동기화·HAS_DATA와 상관없다). 처음엔 '지난 주'(다 끝난 주)를 보이고 ‹ › 로 옮긴다.
    - 공부 합계·과목별은 주간 리뷰와 같게 기록의 date로 센다.
    - 시간대 지도는 05시를 하루의 시작으로 본다: 05시 전 기록은 전날 줄의 밤 칸(24~28시)에 들어간다.
@@ -6465,7 +6470,7 @@ function calScopeDays(){
   const t = today();
   if (scope==="tomorrow") return [addDays(t,1)];
   let n = 1;
-  if (scope==="week") n = diffDays(t, weekEnd()) + 1;
+  if (scope==="week") n = diffDays(t, todoWeekEnd()) + 1;
   else if (scope==="all") n = 8;
   const out = [];
   for (let i=0;i<n;i++) out.push(addDays(t,i));

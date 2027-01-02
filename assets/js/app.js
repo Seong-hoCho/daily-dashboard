@@ -723,14 +723,11 @@ function hm(d){ return pad(d.getHours())+":"+pad(d.getMinutes()); }
 function today(){ return ymd(new Date()); }
 function addDays(str,n){ const d=new Date(str+"T00:00:00"); d.setDate(d.getDate()+n); return ymd(d); }
 function diffDays(a,b){ return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/86400000); }
-/* 한 주는 월~일이다(1.19.2~) — 주간 리뷰·계획 대비·이번 주 공부 블록·주간 분석이 함께 쓴다. 주 단위로 저장하는 값은 없고
+/* 한 주는 월~일이다 — 주간 리뷰·계획 대비·이번 주 공부 블록·주간 분석, 할 일 '이번 주' 탭, 월간 달력이 함께 쓴다. 주 단위로 저장하는 값은 없고
    늘 날짜별 기록에서 다시 세므로 지난 주들도 월요일 기준으로 묶인다 */
 function weekStartOf(str){ const d=new Date(str+"T00:00:00"); d.setDate(d.getDate()-(d.getDay()+6)%7); return ymd(d); }
 function weekStart(){ return weekStartOf(today()); }
 function weekEnd(){ return addDays(weekStart(),6); }
-/* 할 일 카드의 '이번 주' 탭(할 일·볼트·일정)만 일~토다 — 월간 달력의 한 줄과 같다 */
-function todoWeekStart(){ const t=today(); return addDays(t,-new Date(t+"T00:00:00").getDay()); }
-function todoWeekEnd(){ return addDays(todoWeekStart(),6); }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 const DEL_X = String.fromCharCode(0xd7);  /* 삭제 버튼에 쓰는 × 기호 */
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -969,7 +966,7 @@ let eventsByDate = {};
 
 function gridDays(month){
   const first = month+"-01";
-  const start = addDays(first, -new Date(first+"T00:00:00").getDay());
+  const start = weekStartOf(first);
   const days = []; for(let i=0;i<42;i++) days.push(addDays(start,i));
   return days;
 }
@@ -1352,7 +1349,7 @@ function vtDate(x){ return x.due || x.scheduled || null; }
 /* 볼트 섹션도 위쪽 오늘/내일/이번 주 탭을 따른다. 열린 항목을 전부 보이면 목록이
    너무 길어진다. "다음 마감이 언제인지"는 목록 아래의 범위 밖 안내 줄
    (남은 항목 수 · 다음 마감)이 맡는다.
-   오늘 = 기준일이 오늘이거나 지난 것, 내일 = 내일, 이번 주 = 토요일까지(지난 것 포함),
+   오늘 = 기준일이 오늘이거나 지난 것, 내일 = 내일, 이번 주 = 일요일까지(지난 것 포함),
    날짜 없음 = 마감·예정이 없는 열린 항목, 전체 = 열린 항목 전부(완료·취소는 아래에 접어 둔다). */
 function vtInScope(x){
   if (scope === "all") return true;
@@ -1362,7 +1359,7 @@ function vtInScope(x){
   if (!d) return false;
   const t = today();
   if (scope === "tomorrow") return d === addDays(t,1);
-  if (scope === "week") return d <= todoWeekEnd();
+  if (scope === "week") return d <= weekEnd();
   return d <= t;
 }
 
@@ -1439,7 +1436,7 @@ function renderVaultTasks(){
   const rest = shown.filter(x=>!vtActive(x))
     .sort((a,b)=> (b.due||"").localeCompare(a.due||""));
 
-  const scName = { today:tx("오늘까지"), tomorrow:tx("내일"), week:tx("이번 주(토요일까지)") }[scope];
+  const scName = { today:tx("오늘까지"), tomorrow:tx("내일"), week:tx("이번 주(일요일까지)") }[scope];
   listEl.innerHTML = act.length
     ? act.map(vaultRowHtml).join("")
     : '<li class="empty">'+(!vaultAt ? "…" : scName ? tx("{scName} 기한인 열린 항목이 없습니다.",{scName:scName})
@@ -2576,7 +2573,7 @@ async function vaultDelete(li, opts){
 
 /* ══ 할 일 ══════════════════════════════════════════════ */
 function visibleTodos(){
-  const t = today(), tm = addDays(t,1), ws = todoWeekStart(), we = todoWeekEnd();
+  const t = today(), tm = addDays(t,1), ws = weekStart(), we = weekEnd();
   let list = S.todos.slice();
   if (scope==="today") list = list.filter(td=>td.due===t || (!td.due && !td.done));
   else if (scope==="nodate") list = list.filter(td=>!td.due);
@@ -6470,7 +6467,7 @@ function calScopeDays(){
   const t = today();
   if (scope==="tomorrow") return [addDays(t,1)];
   let n = 1;
-  if (scope==="week") n = diffDays(t, todoWeekEnd()) + 1;
+  if (scope==="week") n = diffDays(t, weekEnd()) + 1;
   else if (scope==="all") n = 8;
   const out = [];
   for (let i=0;i<n;i++) out.push(addDays(t,i));

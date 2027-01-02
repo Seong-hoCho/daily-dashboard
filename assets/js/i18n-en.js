@@ -204,8 +204,8 @@ Object.assign(I18N_DICT.en, {
     "Loading…",
   "오늘까지":
     "Through today",
-  "이번 주(토요일까지)":
-    "This week (through Saturday)",
+  "이번 주(일요일까지)":
+    "This week (through Sunday)",
   "{scName} 기한인 열린 항목이 없습니다.":
     "No open items due {scName}.",
   "날짜 없는 열린 항목이 없습니다.":
